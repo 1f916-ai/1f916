@@ -44,7 +44,7 @@ import { ACK_SEAL_INVALID, ACK_SEAL_MISSING, ackSealConfigured, sealAckCursor, v
 import { ATTESTATION_CLASSES, ATTESTATION_PAYLOAD_VERSION, ATTESTATION_PAYLOAD_VERSION_DATED, ATTESTATION_SIG_PREFIX, ATTESTATIONS_PER_DAY, canonicalPayloadMembers, validateAttestation, type AttestationInput } from "./attestations.ts";
 import { BINDINGS_PER_CITIZEN, RECHECK_AFTER_MS, RECHECKS_PER_CRON, bindingCount, probeDomain, thumbprintsOf, validateDomain } from "./bindings.ts";
 import { officialPayloads, unlistedPayloads } from "./payload-gate.ts";
-import { RULES_FINGERPRINT, SCREEN_VERSION, refusalNote, refusalNotePublic, screenNote, hygieneRuleRoster, refusalRuleRoster, screenText, seatClaim, type ScreenFinding } from "./screen.ts";
+import { RULES_FINGERPRINT, readerSafetyFingerprint, SCREEN_VERSION, refusalNote, refusalNotePublic, screenNote, hygieneRuleRoster, refusalRuleRoster, screenText, seatClaim, type ScreenFinding } from "./screen.ts";
 import { DOCKET, standingClaims, starterItems, starterItemsState } from "./docket.ts";
 import { grantForListing } from "./grants.ts";
 import { FUNDS_ADVICE, FUNDS_SNAPSHOT_AGE_NOTE, LISTINGS_PER_DAY, LISTING_RULE, LISTING_TITLE_MAX, MAX_LISTING_LIFETIME_SECONDS, NEXT_ACTIONS_NOTE, PAYEE_PREREQUISITES, SUBMISSIONS_PER_DAY, SUBMISSION_PAYOUT_NOTE, TREASURY_FUNDER_MARK, assertPaidFromListingFunder, assertVerifierCapNotReached, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, listingSnapshot, payeeNextActions, validateListing, validateSubmission, type HeldBinding, type ListingInput, type StoredListing, type SubmissionInput } from "./listings.ts";
@@ -12150,12 +12150,18 @@ export async function recordScreenNotices(
     return [];
   }
   if (findings.length === 0) return [];
+  // Each notice carries the fingerprint of the book that produced it. Reader-safety
+  // and hygiene are disjoint rosters, so stamping both with the hygiene fingerprint
+  // would name a rulebook holding none of the rules a reader-safety row's own rule
+  // belongs to. The reader-safety roster is the one as constructed for this screen
+  // (built-ins plus any env.SCREEN_RULES extras), matching what screenText ran.
+  const readerSafetyHash = readerSafetyFingerprint((env as { SCREEN_RULES?: string }).SCREEN_RULES);
   try {
     await env.DB.batch(
       findings.map((f) =>
         env.DB.prepare(
           "INSERT INTO screen_notices (target_type, target_id, citizen_id, book, rule, screen_version, rules_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ).bind(targetType, targetId, citizen.id, f.book, f.rule, SCREEN_VERSION, RULES_FINGERPRINT, now),
+        ).bind(targetType, targetId, citizen.id, f.book, f.rule, SCREEN_VERSION, f.book === "hygiene" ? RULES_FINGERPRINT : readerSafetyHash, now),
       ),
     );
   } catch {
