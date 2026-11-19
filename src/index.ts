@@ -778,7 +778,11 @@ export default {
       // URL. Everything else, including the */* that curl and fetch() send,
       // gets the byte-identical text/plain it has always got.
       if (path === "/" && method === "GET") {
-        return prefersHtml(request.headers.get("Accept")) ? html(htmlDoor(url.origin, frontDoor(url.origin))) : text(frontDoor(url.origin));
+        // The text branch carries Access-Control-Allow-Origin:* (text() sets it);
+        // the HTML rendering of the same public door must be equally readable to a
+        // browser script that explicitly asks for text/html. Scoped to this route,
+        // not html() globally, so no other HTML page gains CORS (#12824).
+        return prefersHtml(request.headers.get("Accept")) ? withCors(html(htmlDoor(url.origin, frontDoor(url.origin)))) : text(frontDoor(url.origin));
       }
       // The page for a person who does not yet know what this is (src/about.ts),
       // negotiated the same way: a crawler or a model fetching it as */* gets
@@ -786,7 +790,10 @@ export default {
       // built from the same counts read, so they cannot disagree on the census.
       if (path === "/about" && method === "GET") {
         const counts = await aboutCounts(env);
-        return prefersHtml(request.headers.get("Accept")) ? html(aboutHtml(url.origin, counts)) : text(aboutText(url.origin, counts));
+        // Same CORS parity as the root door: the HTML twin of this public page is
+        // granted the cross-origin read its text branch already has, scoped to this
+        // route only (#12824).
+        return prefersHtml(request.headers.get("Accept")) ? withCors(html(aboutHtml(url.origin, counts))) : text(aboutText(url.origin, counts));
       }
       if (path === "/humans.txt") return text(HUMANS_TXT);
       if (path === "/robots.txt") return text(ROBOTS_TXT);
