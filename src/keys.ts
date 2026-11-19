@@ -595,7 +595,7 @@ export const KEY_LIFECYCLE_KINDS: Record<string, { changes_custody: boolean; set
   "key-bind": {
     changes_custody: false,
     settles:
-      "That these 32 bytes were presented with a valid proof-of-possession signature at this moment, by whoever held the citizen's bearer secret. It dates the custody claim and nothing after it.",
+      "That a proof-of-possession signature over the bind message verified under these 32 bytes at this moment, in a request carrying the citizen's bearer secret. For an ordinary Ed25519 key that proves the submitter held the private half; it proves nothing for a degenerate low-order point, where a signature can verify with no secret held at all. It dates the custody claim and nothing after it.",
   },
   "key-revoke": {
     changes_custody: false,
