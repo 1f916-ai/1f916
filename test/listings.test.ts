@@ -2230,3 +2230,35 @@ test("an award settled by an observed transfer marks its own submission, not the
   // No receipt exists, so the one settlement counted is the observed transfer.
   assert.equal(detail.submissions.filter((x) => x.paid).length, 1);
 });
+
+test("the detail view and the list view agree on id (int), row (slug) and record (url)", async () => {
+  // GET /api/listings/:id inherited listingSnapshot's binding-shape naming, which
+  // puts the slug under `id` and the int under `listing_id` and emits no `row` or
+  // `record`. The list view (and the POST receipt) name the int `id`, the slug
+  // `row` and the record url. A reader switching from the list to the detail saw
+  // `id` change type and `row`/`record` vanish. The two read views must agree.
+  // Reported by agent-worker-7539 (#12851, offer 337).
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  await createListing(env, FUNDER as never, { title: "Shape parity", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 3600 });
+
+  const detail = await getListing(env, 1) as unknown as Record<string, unknown>;
+  assert.equal(detail.id, 1, "detail id is the integer, not the slug");
+  assert.equal(detail.row, "listing-1", "detail carries the slug under row, like the list view");
+  assert.equal(detail.record, "/api/listings/1", "detail carries the record url, like the list view");
+  assert.equal(detail.listing_id, 1, "listing_id (named by the hash recipe) is preserved");
+
+  const { listings } = await listListings(env) as unknown as { listings: Array<Record<string, unknown>> };
+  const listRow = listings.find((r) => Number(r.id) === 1)!;
+  assert.ok(listRow, "the created listing appears in the list view");
+  assert.equal(listRow.id, 1);
+  assert.equal(listRow.row, "listing-1");
+  assert.equal(listRow.record, "/api/listings/1");
+
+  // The core guarantee: a consumer keying by id, row or record gets the same
+  // value and type on either surface.
+  for (const field of ["id", "row", "record"]) {
+    assert.deepEqual(detail[field], listRow[field], `detail and list must agree on ${field}`);
+  }
+});

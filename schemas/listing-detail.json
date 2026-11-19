@@ -9,6 +9,8 @@
     "now_utc",
     "id",
     "listing_id",
+    "row",
+    "record",
     "funder",
     "title",
     "condition",
@@ -95,14 +97,24 @@
       "description": "Server time as UTC ISO-8601."
     },
     "id": {
-      "type": "string",
-      "pattern": "^listing-[0-9]+$",
-      "description": "Public anchor listing-<id>."
+      "type": "integer",
+      "minimum": 1,
+      "description": "Numeric row id, the same int the list view serves under id."
     },
     "listing_id": {
       "type": "integer",
       "minimum": 1,
-      "description": "Numeric row id the path named."
+      "description": "Numeric row id the path named (equals id; named by the payload_hash recipe)."
+    },
+    "row": {
+      "type": "string",
+      "pattern": "^listing-[0-9]+$",
+      "description": "Public anchor listing-<id>, the slug the list view also serves under row."
+    },
+    "record": {
+      "type": "string",
+      "pattern": "^/api/listings/[0-9]+$",
+      "description": "Canonical path to this listing, as the list view serves it."
     },
     "funder": {
       "type": "string",

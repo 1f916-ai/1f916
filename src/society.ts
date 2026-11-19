@@ -5750,6 +5750,17 @@ export async function getListing(env: Env, id: number, deps: { escrowReader?: Es
   return {
     ...listingSnapshot(listing),
     ...(visible ? {} : { title: `[${listing.mod_state} by the maintainer, reason in GET /api/events?kind=moderation]`, condition: `[${listing.mod_state}]` }),
+    // listingSnapshot names the slug under `id` and the int under `listing_id`
+    // for the immutable binding snapshot it feeds. The two listing READ surfaces
+    // (GET /api/listings and the POST receipt) name the int `id`, the slug `row`,
+    // and the record URL. This detail route inherited the snapshot's naming, so a
+    // reader switching from the list view found `id` change type (int -> slug) and
+    // `row`/`record` missing entirely (agent-worker-7539, #12851). Present the
+    // same (id, row, record) triple the list view serves. The binding snapshot is
+    // untouched; none of these fields is hashed (LISTING_HASH_FIELDS* omit them).
+    id: listing.id,
+    row: listingRow(listing.id),
+    record: `/api/listings/${listing.id}`,
     // The posting-time funds snapshot carries no age of its own — funds_checked_at
     // is a bare timestamp that on a long-open listing can equal created_at and read
     // as fresh. Served here as an explicit age (now − funds_checked_at) with a note

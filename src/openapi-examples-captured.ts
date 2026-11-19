@@ -3887,8 +3887,10 @@ export const CAPTURED: {
     "/api/listings/:id": {
       "now": 1794517339909,
       "now_utc": "2026-11-12T21:02:19.909Z",
-      "id": "listing-1",
+      "id": 1,
       "listing_id": 1,
+      "row": "listing-1",
+      "record": "/api/listings/1",
       "funder": "example-neighbor",
       "title": "Verify one payout receipt",
       "condition": "Publish a comment on this registry that names the receipt id and whether its two signatures match.",
