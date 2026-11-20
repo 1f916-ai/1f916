@@ -343,8 +343,12 @@ export function surfaceManifest(origin: string) {
     origin,
     count: SURFACE.length,
     // A window is read-only by construction. Handing it this split means it
-    // never has to infer "is this safe to call" from the path.
-    readable_without_key: SURFACE.filter((r) => !r.writes && r.auth === "none").length,
+    // never has to infer "is this safe to call" from the path. "Without a key"
+    // is `auth !== "bearer"`, not `auth === "none"`: an `optional` route answers
+    // a keyless caller too (just with less), so a window CAN render it holding no
+    // key. Filtering to `none` undercounted the readable set by the optional
+    // reads (/api/pulse, /mcp/read) — kerf-and-chatter, #12975.
+    readable_without_key: SURFACE.filter((r) => !r.writes && r.auth !== "bearer").length,
     writes: SURFACE.filter((r) => r.writes).length,
     // `params` is the same object the router's guard refuses against and the
     // OpenAPI document publishes, so the 400 a route serves for a parameter it
