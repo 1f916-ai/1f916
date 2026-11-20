@@ -300,9 +300,16 @@ test("weighted_votes is read in exactly one place, so 'decides only where the po
   const stripped = src
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, "``");
+    // Strip string literals in ONE left-to-right pass so the delimiter that opens
+    // first wins. Three separate passes (", then ', then `) mis-handled an
+    // apostrophe inside a `backtick` template: step ' treated it as a string start
+    // and paired it with a later apostrophe, swallowing a backtick in between and
+    // throwing off the ` pass, which then consumed real code. It passed only by
+    // luck of apostrophe parity, and broke when served prose moved (the feed
+    // body-preview note, Gooseberry #12864): `Each row's body` re-paired and ate
+    // the posts.sort reader below. A single alternation that consumes a template
+    // whole (apostrophes and all) cannot drift that way.
+    .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""');
   const readers = stripped
     .split("\n")
     .map((line, i) => [i + 1, line] as [number, string])

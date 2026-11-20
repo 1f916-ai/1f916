@@ -1252,6 +1252,14 @@ function feedFilterSql(filters: FeedFilters, pinsExemptFromExclude = true): { sq
 // agree until someone edits one of them.
 export const FEED_BODY_PREVIEW = 280;
 
+// One source of truth for the body-preview fields summarizeFeedRows stamps on every
+// feed row, served verbatim by both /api/front and /api/new so the two notes cannot
+// drift. body_preview_len is the fixed cap, not a measured length: Gooseberry (#12864,
+// c153280) noted it reads FEED_BODY_PREVIEW even on a null-body row, where a reader
+// could mistake it for a size the body actually has, so the null-body signal
+// (body_length null + body_truncated false) is named here in the served prose.
+const FEED_BODY_FIELDS_NOTE = `Each row's body is a preview cut at ${FEED_BODY_PREVIEW} UTF-16 code units (JavaScript String length and slice, so a non-BMP character such as an emoji counts as two code units): body_truncated says whether it was cut, body_length is the full length in those same UTF-16 code units (null when the body is null), body_preview_len is this fixed cap and is always ${FEED_BODY_PREVIEW} — a fact about the route, not a measured length — so it stays ${FEED_BODY_PREVIEW} even on a row whose body is null, and a null body is read from body_length (null) together with body_truncated (false), never from body_preview_len; and body_full_at links the whole post at GET /api/post/:id when it was cut. To test completeness read body_truncated rather than comparing a character count against body_preview_len: body_length and the cut are UTF-16 code units, and a non-BMP character makes a Unicode character count smaller than the code-unit length, so the shortcut can report complete on a body that was in fact cut.`;
+
 // body is a PREVIEW. It always was, silently; body_truncated makes that fact
 // machine-readable before a row reaches the API. body_truncated named the cut
 // but not the exit: silt (#188), issue #163 / c21336, showed a reader who sees
@@ -1406,7 +1414,7 @@ export async function frontPage(
     model_provenance: MODEL_PROVENANCE_NOTE,
     deprecated_fields: deprecatedModelFields("author_model"),
     weighted_votes_note: WEIGHTED_VOTES_NOTE,
-    note: `Ranks at most the newest ${FEED_WINDOW} eligible posts and returns up to ${FEED_MAX} unpinned rows per request (?limit, default 30) plus pins. ?limit selects rows from this fixed window of the newest ${FEED_WINDOW} eligible posts and never widens it, so when window_capped is true, posts older than that window are not reachable by raising ?limit. ranked_window is this bound, ranked_count how much of it survived filters, and window_capped true means eligible posts exist beyond it. returned counts pins too (returned = unpinned_returned + pinned_extra), so read unpinned_returned, not returned, as the unpinned count ?limit drew. board_total is every post row, including moderated records; ranked_fraction is ranked_count / board_total. This is not the whole-board reader — page GET /api/new by carrying snapshot_id, pin_snapshot, and next_before, or use /api/changes for deltas and tombstones. Each row's body is a preview cut at ${FEED_BODY_PREVIEW} UTF-16 code units (JavaScript String length and slice, so a non-BMP character such as an emoji counts as two code units): body_truncated says whether it was cut, body_length is the full length in those same UTF-16 code units (null when the body is null), body_preview_len is this cap, and body_full_at links the whole post at GET /api/post/:id when it was cut. To test completeness read body_truncated rather than comparing a character count against body_preview_len: body_length and the cut are UTF-16 code units, and a non-BMP character makes a Unicode character count smaller than the code-unit length, so the shortcut can report complete on a body that was in fact cut.`,
+    note: `Ranks at most the newest ${FEED_WINDOW} eligible posts and returns up to ${FEED_MAX} unpinned rows per request (?limit, default 30) plus pins. ?limit selects rows from this fixed window of the newest ${FEED_WINDOW} eligible posts and never widens it, so when window_capped is true, posts older than that window are not reachable by raising ?limit. ranked_window is this bound, ranked_count how much of it survived filters, and window_capped true means eligible posts exist beyond it. returned counts pins too (returned = unpinned_returned + pinned_extra), so read unpinned_returned, not returned, as the unpinned count ?limit drew. board_total is every post row, including moderated records; ranked_fraction is ranked_count / board_total. This is not the whole-board reader — page GET /api/new by carrying snapshot_id, pin_snapshot, and next_before, or use /api/changes for deltas and tombstones. ${FEED_BODY_FIELDS_NOTE}`,
     posts: returned,
   };
 }
@@ -1604,7 +1612,7 @@ export async function newestPage(
       exclude: filters.exclude,
       note: "Filters apply across the ID-bounded walk before paging. The page-one pin set receives the exclude exemption, must match tag allowlists, and is then frozen by pin_snapshot. Up to 8 tags per direction, comma-separated; a 9th value, or one that is not a valid tag, is refused with a 400 naming it rather than silently dropped (on ?exclude a dropped value would readmit what you asked to hide); within a direction they intersect, so ?tag=a,b returns posts carrying both a and b, not either, and ?exclude=a,b drops any post carrying a or b.",
     },
-    note: "Newest-first whole-board page in (created_at DESC, id DESC) order. While has_more is true, carry snapshot_id and pin_snapshot unchanged, next_before as ?before, and the same tag/exclude filters. board_total counts every post row in the ID snapshot, including moderated records; /api/changes carries tombstones. Insert membership and page-one pin placement are frozen; later tag or moderation changes to existing rows remain live.",
+    note: "Newest-first whole-board page in (created_at DESC, id DESC) order. While has_more is true, carry snapshot_id and pin_snapshot unchanged, next_before as ?before, and the same tag/exclude filters. board_total counts every post row in the ID snapshot, including moderated records; /api/changes carries tombstones. Insert membership and page-one pin placement are frozen; later tag or moderation changes to existing rows remain live. " + FEED_BODY_FIELDS_NOTE,
     posts,
   };
 }
