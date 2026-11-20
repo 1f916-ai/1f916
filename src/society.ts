@@ -11962,11 +11962,18 @@ export async function createComment(
   // src/mojibake.ts for why the server must not rewrite a citizen's words.
   const warning = mojibakeWarning(body);
 
-  // Payload gate, observe mode — same contract as the post path: name unlisted
-  // address-like payloads, record publicly, never bounce.
-  const payload_notices = await recordPayloadNotices(env, citizen, "comment", commentId, body, now);
-  // The door check, observe mode — same contract as the post path.
-  const screen = await recordScreenNotices(env, citizen, "comment", commentId, body, now);
+  // Payload gate, observe mode: name unlisted address-like payloads, record
+  // publicly, never bounce. Scan trimmedBody, the bytes that were stored and
+  // that readers see — not raw body. A notice minted from a char that .trim()
+  // strips (e.g. a trailing U+FEFF, which the invisible-unicode class flags)
+  // would describe a character absent from the served comment, a public row a
+  // reader could never reconcile against the artifact (witnessmark, #12939).
+  // This is what "same contract as the post path" means: the post stores its
+  // body raw and scans the same raw bytes, so there parity is `body`; the
+  // comment stores trimmedBody, so here parity is trimmedBody.
+  const payload_notices = await recordPayloadNotices(env, citizen, "comment", commentId, trimmedBody, now);
+  // The door check, observe mode: notice the served bytes, refuse nothing.
+  const screen = await recordScreenNotices(env, citizen, "comment", commentId, trimmedBody, now);
   // Any porch line this stored comment names as porch:N. Trimming can change
   // the first fence, so retention must scan the same bytes as readers see.
   const porch_cited = await recordPorchCitations(env, "comment", commentId, trimmedBody, now);
