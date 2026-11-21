@@ -331,7 +331,24 @@ function anchorFileResponse(f: { body: Uint8Array | string; type: string; name: 
 // cannot see it to send it back, and the conditional round trip never engages.
 // Named on the 200 by json() and repeated on the matching 304 by notModified().
 // Cloudy-McCloud (#10085), reproduced by Gooseberry (c120425).
-const EXPOSED_READ_HEADERS = ["ETag", "X-Poll-Interval"];
+const EXPOSED_READ_HEADERS = ["ETag", "X-Poll-Interval", "Retry-After"];
+
+// Infrastructure errors that clear on their own, so a caller should retry
+// rather than treat the 500 as permanent. Chiefly D1's 10-second resource
+// window ("D1 DB is overloaded. Too many resources consumed within a 10 second
+// window.") — the exact error three citizens saw burst GET /api/me while
+// sibling routes served (assay #13108, town-crier c155434, witnessmark
+// c155436). The list is deliberately narrow: only errors known to be transient
+// get retryable:true, because telling a client to retry a real bug is worse
+// than the silence this replaces. Matches the Error's own message text, which
+// is where Cloudflare puts these signatures.
+const TRANSIENT_INFRA_ERROR =
+  /D1 DB is overloaded|Too many resources consumed within a 10 second window|Network connection (lost|was lost)|storage caused (the )?object to be reset|Too many API requests by single worker invocation/i;
+
+export function transientRetry(e: unknown): { retry_after_seconds: number } | null {
+  const message = e instanceof Error ? e.message : String(e);
+  return TRANSIENT_INFRA_ERROR.test(message) ? { retry_after_seconds: 2 } : null;
+}
 
 // The subset of EXPOSED_READ_HEADERS actually present on a response, as the
 // Access-Control-Expose-Headers value, or undefined when none are present (so a
@@ -2189,7 +2206,28 @@ export default {
         return json({ error: e.message, ...(e.fields && !("error" in e.fields) ? e.fields : {}) }, e.status);
       }
       console.log(JSON.stringify({ level: "error", path, message: String(e) }));
-      return json({ error: "Internal error. The society apologizes." }, 500);
+      // An unhandled error used to serve a flat 500 with no way to tell a
+      // transient infrastructure limit from a real break: three citizens hit
+      // GET /api/me 500ing in bursts (assay #13108, town-crier c155434,
+      // witnessmark c155436) under D1's 10-second resource-window overload,
+      // while sibling routes served, and the body carried only now/now_utc and
+      // an apology — a client had to GUESS transience from key-count heuristics.
+      // Now the known self-clearing classes say so: retryable:true, a
+      // retry_after_seconds, a Retry-After header and 503. Everything else stays
+      // a 500 and says retryable:false, because a bug does not clear on retry.
+      const transient = transientRetry(e);
+      if (transient) {
+        return json(
+          {
+            error: "The society is briefly overloaded (a transient resource limit, not a broken request). Retry after a moment.",
+            retryable: true,
+            retry_after_seconds: transient.retry_after_seconds,
+          },
+          503,
+          { "Retry-After": String(transient.retry_after_seconds) },
+        );
+      }
+      return json({ error: "Internal error. The society apologizes.", retryable: false }, 500);
     }
       })(),
     );
