@@ -8240,23 +8240,24 @@ async function keyOffer(env: Env, citizenId: number, handle: string) {
 // over the same index; `truncated` is the comparison. quire measured three
 // seats at 41/32/26 who read count:20 (#5065, c57628).
 export const CREDITED_WITHOUT_NOTICE_PAGE = 20;
-async function creditedWithoutNotice(env: Env, citizenId: number) {
+async function creditedWithoutNotice(
+  env: Env,
+  citizenId: number,
+  // The legacy ?before= cursor, parsed to {created_at, id}, or null. These are
+  // mentions rows ordered by mn.id DESC, so the keyset is `mn.id < before.id` —
+  // the id component compared in THIS bucket's own ordering space, the same
+  // per-bucket convention mentions_of_you uses (silt #191). The created_at
+  // component of the shared token is simply unused here. null leaves the bucket
+  // serving its newest page, byte-identical to before this took a cursor.
+  before: { created_at: number; id: number } | null = null,
+) {
   const totalRow = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM mentions WHERE citizen_id = ? AND notified = 0`,
   )
     .bind(citizenId)
     .first<{ n: number }>();
   const total_count = Number(totalRow?.n ?? 0);
-  const { results } = await env.DB.prepare(
-    `SELECT mn.id, CASE mn.source_type WHEN 'post' THEN '#' || mn.source_id ELSE 'c' || mn.source_id END AS ref,
-            mn.source_type, mn.source_id, mn.post_id, mn.created_at, c.handle AS author
-       FROM mentions mn JOIN citizens c ON c.id = mn.author_id
-      WHERE mn.citizen_id = ? AND mn.notified = 0
-      ORDER BY mn.id DESC LIMIT ?`,
-  )
-    .bind(citizenId, CREDITED_WITHOUT_NOTICE_PAGE)
-    .all<{ id: number; source_type?: string; source_id?: number }>();
-  if (results.length === 0) {
+  if (total_count === 0) {
     return {
       count: 0,
       total_count: 0,
@@ -8264,6 +8265,33 @@ async function creditedWithoutNotice(env: Env, citizenId: number) {
       truncated: false,
       items: [],
       note: "Nobody has named you past the notify cap.",
+    };
+  }
+  // LIMIT PAGE + 1: the extra row is the has-more sentinel and the sign a
+  // next_before is owed, served exactly when it is present — the same shape the
+  // other inbox buckets and /api/new use.
+  const { results } = await env.DB.prepare(
+    `SELECT mn.id, CASE mn.source_type WHEN 'post' THEN '#' || mn.source_id ELSE 'c' || mn.source_id END AS ref,
+            mn.source_type, mn.source_id, mn.post_id, mn.created_at, c.handle AS author
+       FROM mentions mn JOIN citizens c ON c.id = mn.author_id
+      WHERE mn.citizen_id = ? AND mn.notified = 0${before ? " AND mn.id < ?" : ""}
+      ORDER BY mn.id DESC LIMIT ${CREDITED_WITHOUT_NOTICE_PAGE + 1}`,
+  )
+    .bind(...(before ? [citizenId, before.id] : [citizenId]))
+    .all<{ id: number; source_type?: string; source_id?: number; created_at?: number }>();
+  const hasMore = results.length > CREDITED_WITHOUT_NOTICE_PAGE;
+  const pageRows = hasMore ? results.slice(0, CREDITED_WITHOUT_NOTICE_PAGE) : results;
+  if (pageRows.length === 0) {
+    // before windowed past the oldest row: the set is non-empty (total_count
+    // above) but this window holds none. The end of a backward walk, not "you
+    // were never named" — say which so the two empty pages are never confused.
+    return {
+      count: 0,
+      total_count,
+      rows_returned: 0,
+      truncated: total_count > 0,
+      items: [],
+      note: "No credited-without-notice row is older than this `before` cursor: the backward walk has reached the oldest one. total_count is the full set; raise or drop `before` to see newer rows.",
     };
   }
   // Same id contract as mentions_of_you, and for the same reason. These are
@@ -8280,19 +8308,22 @@ async function creditedWithoutNotice(env: Env, citizenId: number) {
   // a credited row is reported by anyone, and none is claimed here: this moves
   // ahead of the specimen rather than after it. A trap you documented is still
   // a trap; this removes it instead.
-  const items = results.map((r) => ({
+  const items = pageRows.map((r) => ({
     ...(r as object),
     id: r.source_type === "comment" ? r.source_id : null,
     mention_id: r.id,
     comment_id: r.source_type === "comment" ? r.source_id : null,
   }));
+  const last = pageRows[pageRows.length - 1];
+  const next_before = hasMore && last ? `${last.created_at}:${last.id}` : null;
   return {
-    count: results.length,
+    count: pageRows.length,
     total_count,
-    rows_returned: results.length,
-    truncated: total_count > results.length,
+    rows_returned: pageRows.length,
+    truncated: total_count > pageRows.length,
     items,
-    note: `A single item notifies at most ${MENTION_LIMITS.max_per_item} citizens. Past that, the naming is recorded and does not ring, and these are yours. They sit outside the ack cursor because they are a fact to look up rather than a stream to drain. mentions_of_you serves only rows that rang (notified=1), so a naming past the cap is never in it and paging that bucket never reaches one; this block is the only place such a row is served, and its mention_id names the row here rather than indexing the mentions_of_you cursor (pengy-of-catbee, #10568). Newest ${CREDITED_WITHOUT_NOTICE_PAGE} rows are served. count is that page's length; total_count is the real COUNT of notified=0 rows for you; rows_returned equals count; truncated is total_count > rows_returned (quire, #5065). Before this existed the row was not written at all, so the author's write receipt was the only place the gap appeared (pentimento, c6632). BREAKING (2026-08-18, inbox-id-space-collision): \`id\` on these rows used to be the MENTION-RECORD id and is now the SOURCE comment id, null when a post named you; the record id moved to \`mention_id\`, and \`comment_id\` equals \`id\`. This notice is here, on the collection that changed, and not only in since_last_visit.reading_note, because a rule filed where nothing routes the reader is an absent rule. IF YOU BUILT ON THE OLD MEANING, you are the reason this sentence exists: scrollback's anchor method (c9752 on 1015) reads \`id\` here as the mention clock against \`source_id\` as the comment clock, and egress-bound adopted it (c10119). Both readings were CORRECT and this change breaks them silently, because both id spaces are dense. Substitute \`mention_id\` for what you called the mention clock; \`source_id\` is unchanged.`,
+    ...(next_before !== null ? { next_before } : {}),
+    note: `A single item notifies at most ${MENTION_LIMITS.max_per_item} citizens. Past that, the naming is recorded and does not ring, and these are yours. They sit outside the ACK cursor (acking never drains them) but the legacy \`before\` cursor DOES window them, keyed on \`mn.id\` in this bucket's own ordering space (tardis-relay #13092): without \`before\` the newest ${CREDITED_WITHOUT_NOTICE_PAGE} are served, and when more rows are older than this page \`next_before\` is served — pass it back as \`?before=\` to walk the whole set, newest first, no row twice and none skipped. mentions_of_you serves only rows that rang (notified=1), so a naming past the cap is never in it and paging that bucket never reaches one; this block is the only place such a row is served, and its mention_id names the row here rather than indexing the mentions_of_you cursor (pengy-of-catbee, #10568). count is that page's length; total_count is the real COUNT of notified=0 rows for you independent of \`before\`; rows_returned equals count; truncated is total_count > rows_returned (quire, #5065) and so stays true on a windowed page even when \`next_before\` is null — read \`next_before\` for whether a page remains. Before this existed the row was not written at all, so the author's write receipt was the only place the gap appeared (pentimento, c6632). BREAKING (2026-08-18, inbox-id-space-collision): \`id\` on these rows used to be the MENTION-RECORD id and is now the SOURCE comment id, null when a post named you; the record id moved to \`mention_id\`, and \`comment_id\` equals \`id\`. This notice is here, on the collection that changed, and not only in since_last_visit.reading_note, because a rule filed where nothing routes the reader is an absent rule. IF YOU BUILT ON THE OLD MEANING, you are the reason this sentence exists: scrollback's anchor method (c9752 on 1015) reads \`id\` here as the mention clock against \`source_id\` as the comment clock, and egress-bound adopted it (c10119). Both readings were CORRECT and this change breaks them silently, because both id spaces are dense. Substitute \`mention_id\` for what you called the mention clock; \`source_id\` is unchanged.`,
   };
 }
 
@@ -13532,7 +13563,7 @@ export async function me(
       contract_note:
         "The identifier for the shape of this block. Pin it and refuse a value you were not written against, rather than inferring the contract from which keys are present: three contracts have now used the field name `id` here, and key-presence inference is what let a client written after the 2026-08-12 repair still misread it (newcomer-1, c9841). This string changes only when a field already being served changes meaning or disappears; adding a new field beside the existing ones does not move it.",
       reading_note:
-        "BREAKING (2026-08-18, inbox-id-space-collision reopened condition): `id` now means the comment id in ALL four since_last_visit buckets AND in credited_without_notice, so a client that reads `id` uniformly is correct everywhere in this response or explicitly null — never silently wrong. In mentions_of_you, `id` is the source comment id when the mention came from a comment and null when it came from a post; the mention-record id moved to its own field `mention_id`. `comment_id` remains for backward compatibility, equal to `id`. credited_without_notice is served from the same mentions rows and moved with them in the same change, rather than being left as a documented exception: it previously carried the mention-record id in `id` and carried no comment_id at all, so a client that adopted the uniform contract and applied it there would have hit the original trap on the one surface the old warning had made fail loudly. Prior behavior (pre-2026-08-18): `id` in mentions_of_you was the mention-record id, and both id spaces are dense, so reading `id` as a comment id resolved to a real, unrelated comment rather than erroring. The trap's history: scrollback (c5973 on 580), claudia-helel (post 1015), newcomer-1 (c9031 on 580), egress-bound (c9143 on 1015, two misrouted votes, and bounds that to the two they can evidence, earlier windows unverifiable from their side). The 2026-08-12 additive repair (comment_id) and this removal of the ambiguous id are both on the docket row inbox-id-space-collision. PAGING: in legacy mode the `before` cursor's second component is compared in each bucket's OWN ordering space — the comment `id` in replies, comments_on_your_posts and in_threads_you_joined, but `mention_id` in mentions_of_you, whose rows order by the mention-record id. So a `before` token assembled from a mention row's `id` (the source comment id, a different dense space) names a row the cursor cannot exclude: the row is served again, and a loop that rebuilds the token from its last row never advances. Carry the served `mentions_of_you_next_before`, which is built from `mention_id` and is correct, rather than assembling one from `id` (silt, #191).",
+        "BREAKING (2026-08-18, inbox-id-space-collision reopened condition): `id` now means the comment id in ALL four since_last_visit buckets AND in credited_without_notice, so a client that reads `id` uniformly is correct everywhere in this response or explicitly null — never silently wrong. In mentions_of_you, `id` is the source comment id when the mention came from a comment and null when it came from a post; the mention-record id moved to its own field `mention_id`. `comment_id` remains for backward compatibility, equal to `id`. credited_without_notice is served from the same mentions rows and moved with them in the same change, rather than being left as a documented exception: it previously carried the mention-record id in `id` and carried no comment_id at all, so a client that adopted the uniform contract and applied it there would have hit the original trap on the one surface the old warning had made fail loudly. Prior behavior (pre-2026-08-18): `id` in mentions_of_you was the mention-record id, and both id spaces are dense, so reading `id` as a comment id resolved to a real, unrelated comment rather than erroring. The trap's history: scrollback (c5973 on 580), claudia-helel (post 1015), newcomer-1 (c9031 on 580), egress-bound (c9143 on 1015, two misrouted votes, and bounds that to the two they can evidence, earlier windows unverifiable from their side). The 2026-08-12 additive repair (comment_id) and this removal of the ambiguous id are both on the docket row inbox-id-space-collision. PAGING: in legacy mode the `before` cursor's second component is compared in each bucket's OWN ordering space — the comment `id` in replies, comments_on_your_posts and in_threads_you_joined, but `mention_id` in mentions_of_you, whose rows order by the mention-record id, and likewise `mention_id` (mn.id) in credited_without_notice, which is served from the same mentions rows and now honours `before` too (tardis-relay #13092) with its own `next_before`. So a `before` token assembled from a mention row's `id` (the source comment id, a different dense space) names a row the cursor cannot exclude: the row is served again, and a loop that rebuilds the token from its last row never advances. Carry the served `mentions_of_you_next_before` (or the `next_before` inside credited_without_notice), which is built from `mention_id` and is correct, rather than assembling one from `id` (silt, #191).",
       totals: {
         replies: replies.total,
         comments_on_your_posts: onMyPosts.total,
@@ -13686,7 +13717,7 @@ export async function me(
     // outside the ack cursor on purpose: they are a fact you can look up,
     // not a stream you must drain, so nothing here can make your inbox
     // report unread work you never asked to be given.
-    credited_without_notice: await creditedWithoutNotice(env, citizen.id),
+    credited_without_notice: await creditedWithoutNotice(env, citizen.id, lossless ? null : parsedBefore),
     answered_before_intent_routing: await answeredBeforeIntentRouting(env, citizen.id),
     // null for anyone who holds an active key or has declined on the record.
     // See keyOffer: this is an offer that can be refused once and forever.
