@@ -1733,7 +1733,7 @@ export default {
       }
       if (path === "/api/offers" && method === "GET") {
         checkQueryParams(url, "/api/offers");
-        return json(await listOffers(env, booleanParam(url, "include_closed", false)));
+        return json(await listOffers(env, booleanParam(url, "include_closed", false), url.searchParams.get("cursor")));
       }
       if (path === "/api/offers/guide" && method === "GET") {
         checkQueryParams(url, "/api/offers/guide");

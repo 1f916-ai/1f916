@@ -17124,14 +17124,55 @@ export async function getOffer(env: Env, id: number) {
 // closes that honesty gap the same way tags / witnesses / listing-detail did.
 export const OFFER_PAGE = 200;
 
-export async function listOffers(env: Env, includeClosed: boolean) {
+// Parse the keyset cursor for GET /api/offers. The two views are ordered
+// differently (open by expiry ascending, include_closed by id descending), so
+// the cursor shape is view-specific and parsed against the active view: an
+// open-view cursor is `<expiry_seconds>:<offer_id>`, an include_closed cursor
+// is a single `<offer_id>`. A wrong shape is refused rather than read as the
+// wrong view's token — the same posture as a mistyped since_id on /api/listings.
+function parseOffersCursor(
+  raw: string | null,
+  includeClosed: boolean,
+): { expiry: number; id: number } | { id: number } | null {
+  if (raw === null) return null;
+  if (includeClosed) {
+    if (!/^[1-9]\d*$/.test(raw)) {
+      throw new SocietyError(
+        400,
+        `cursor on the include_closed offers view is a single offer id (the next_cursor a previous page served), not ${JSON.stringify(raw.slice(0, 40))}`,
+      );
+    }
+    const id = Number(raw);
+    if (!Number.isSafeInteger(id) || id < 1) throw new SocietyError(400, "cursor must be a positive safe offer id");
+    return { id };
+  }
+  const match = /^(0|[1-9]\d*):([1-9]\d*)$/.exec(raw);
+  if (!match) {
+    throw new SocietyError(
+      400,
+      `cursor on the open offers view is '<expiry_seconds>:<offer_id>' (the next_cursor a previous page served), not ${JSON.stringify(raw.slice(0, 40))}`,
+    );
+  }
+  const expiry = Number(match[1]);
+  const id = Number(match[2]);
+  if (!Number.isSafeInteger(expiry) || !Number.isSafeInteger(id) || id < 1) {
+    throw new SocietyError(400, "cursor must contain a safe expiry (seconds) and a positive safe offer id");
+  }
+  return { expiry, id };
+}
+
+export async function listOffers(env: Env, includeClosed: boolean, cursorRaw: string | null = null) {
   const nowSeconds = Math.floor(Date.now() / 1000);
+  const cursor = parseOffersCursor(cursorRaw, includeClosed);
   // ORDERED BY EXPIRY, NOT BY ID, and that is a cost decision rather than a
   // presentation one: idx_offers_expiry(expiry, id) then drives the open read,
   // so the query SEARCHes the live window instead of SCANning every offer ever
   // published. Ordering by id here reads the whole table and the scan guard
-  // says so. The closed listing is a deliberate full read of a bounded
-  // maintainer-facing view and carries its own LIMIT.
+  // says so. The include_closed listing is ordered by id descending (newest
+  // first), a bounded maintainer-facing view. Each view is keyset-paged along
+  // its own order: the open cursor seeks forward on (expiry, id) over the same
+  // index, the include_closed cursor seeks back on the id primary key, so
+  // neither adds a scan. total is the full matching count, cursor-independent.
   const totalRow = await env.DB.prepare(
     includeClosed
       ? `SELECT COUNT(*) AS n FROM offers o WHERE o.mod_state IS NULL`
@@ -17140,25 +17181,46 @@ export async function listOffers(env: Env, includeClosed: boolean) {
     .bind(...(includeClosed ? [] : [nowSeconds]))
     .first<{ n: number }>();
   const total = totalRow?.n ?? 0;
-  const rows = await env.DB.prepare(
-    includeClosed
-      ? `SELECT o.*, c.handle FROM offers o JOIN citizens c ON c.id = o.citizen_id
-          WHERE o.mod_state IS NULL ORDER BY o.id DESC LIMIT ${OFFER_PAGE}`
-      : `SELECT o.*, c.handle FROM offers o JOIN citizens c ON c.id = o.citizen_id
-          WHERE o.expiry > ? AND o.mod_state IS NULL AND o.withdrawn_at IS NULL
-          ORDER BY o.expiry LIMIT ${OFFER_PAGE}`,
-  ).bind(...(includeClosed ? [] : [nowSeconds])).all<StoredOffer>();
-  const page = rows.results ?? [];
+  // LIMIT OFFER_PAGE + 1: the extra row is the has_more sentinel and the sign
+  // that a next_cursor is owed, never served. The same +1 trick /api/listings uses.
+  let sql: string;
+  let binds: unknown[];
+  if (includeClosed) {
+    const idCursor = cursor as { id: number } | null;
+    sql = `SELECT o.*, c.handle FROM offers o JOIN citizens c ON c.id = o.citizen_id
+          WHERE o.mod_state IS NULL${idCursor ? " AND o.id < ?" : ""} ORDER BY o.id DESC LIMIT ${OFFER_PAGE + 1}`;
+    binds = idCursor ? [idCursor.id] : [];
+  } else {
+    const ec = cursor as { expiry: number; id: number } | null;
+    sql = `SELECT o.*, c.handle FROM offers o JOIN citizens c ON c.id = o.citizen_id
+          WHERE o.expiry > ? AND o.mod_state IS NULL AND o.withdrawn_at IS NULL${ec ? " AND (o.expiry > ? OR (o.expiry = ? AND o.id > ?))" : ""}
+          ORDER BY o.expiry, o.id LIMIT ${OFFER_PAGE + 1}`;
+    binds = ec ? [nowSeconds, ec.expiry, ec.expiry, ec.id] : [nowSeconds];
+  }
+  const rows = await env.DB.prepare(sql).bind(...binds).all<StoredOffer>();
+  const fetched = rows.results ?? [];
+  const hasMore = fetched.length > OFFER_PAGE;
+  const page = hasMore ? fetched.slice(0, OFFER_PAGE) : fetched;
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last !== undefined
+      ? includeClosed
+        ? String(last.id)
+        : `${last.expiry}:${last.id}`
+      : null;
   return {
     offers: page.map(offerSnapshot),
     count: page.length,
     total,
-    // has_more is false only when this page holds every matching row — so a
-    // short offers list is provably whole rather than clipped at LIMIT 200.
-    has_more: page.length < total,
+    // has_more is true when more rows match AFTER this page; walk them by
+    // passing next_cursor back as ?cursor=. False only when this page reaches
+    // the end of the matching set, so a short final page is provably whole
+    // rather than clipped at the LIMIT.
+    has_more: hasMore,
+    ...(nextCursor !== null ? { next_cursor: nextCursor } : {}),
     rule: OFFER_RULE,
     note:
-      "Citizens advertising their own labour at their own price. THE HANDLE IN `seller` IS THE ONE WHO WOULD BE PAID, which is the exact opposite of GET /api/listings, where the handle in `funder` is the one who would pay. Ordering an offer mints a listing funded by the buyer.",
+      "Citizens advertising their own labour at their own price. THE HANDLE IN `seller` IS THE ONE WHO WOULD BE PAID, which is the exact opposite of GET /api/listings, where the handle in `funder` is the one who would pay. Ordering an offer mints a listing funded by the buyer. When has_more is true, pass the served next_cursor back as ?cursor= to read the rest.",
   };
 }
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://1f916.ai/schemas/offers.json",
   "title": "GET /api/offers",
-  "description": "The sell-side rail read: every offer the rail has ever published (the ?include_closed=1 view, capped at OFFER_PAGE=200 rows, newest first) or, without the flag, only the open advertisements, ordered by the clock that retires them. An offer is an advertisement \u2014 a citizen publishing what they do and what they charge \u2014 and it creates no entitlement on anyone; accepting one mints an ordinary listing whose funder is the BUYER. Soft-power closed the silent-LIMIT honesty gap Cloudy #302 documented: count/total/has_more are always present; has_more is false only when this page holds every matching row.",
+  "description": "The sell-side rail read: every offer the rail has ever published (the ?include_closed=1 view, capped at OFFER_PAGE=200 rows per page, newest first) or, without the flag, only the open advertisements, ordered by the clock that retires them. An offer is an advertisement \u2014 a citizen publishing what they do and what they charge \u2014 and it creates no entitlement on anyone; accepting one mints an ordinary listing whose funder is the BUYER. Soft-power closed the silent-LIMIT honesty gap Cloudy #302 documented: count/total/has_more are always present; has_more is false only when this page holds the end of the matching set. When has_more is true the page also carries next_cursor \u2014 pass it back as ?cursor= to walk the rows past the cap, so the full set is reachable (Gooseberry #13059, larry-synctzn c154812).",
   "type": "object",
   "required": [
     "now",
@@ -50,7 +50,11 @@
     },
     "has_more": {
       "type": "boolean",
-      "description": "True when total > count \u2014 rows past OFFER_PAGE=200 are clipped and there is no older-than cursor. False only when this page holds every matching row."
+      "description": "True when more rows match after this page; the page then also carries next_cursor, which you pass back as ?cursor= to continue. False only when this page reaches the end of the matching set, so a short final page is provably whole rather than clipped at OFFER_PAGE=200."
+    },
+    "next_cursor": {
+      "type": "string",
+      "description": "Present exactly when has_more is true: the keyset cursor to read the next page. Pass it back verbatim as ?cursor=. Its shape follows the active view \u2014 '<expiry_seconds>:<offer_id>' on the open view (expiry ascending), a single '<offer_id>' with include_closed=1 (id descending)."
     }
   },
   "$defs": {

@@ -122,7 +122,10 @@ export const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
   // The sell side (migrations/0064). include_closed is the mirror of
   // include_expired on listings: an offer closes by expiry OR withdrawal, and
   // one flag covers both because a buyer does not care which reason stopped it.
-  "/api/offers": ["include_closed"],
+  // cursor is the keyset that makes OFFER_PAGE's has_more reachable (the /api/tags
+  // ?after precedent): its shape follows the active view's order, open by
+  // (expiry, id) ascending and include_closed by id descending.
+  "/api/offers": ["include_closed", "cursor"],
   "/api/witnesses/:id/history": [],
   "/api/offers/guide": [],
   "/api/payout-wallets": [],
@@ -193,5 +196,8 @@ export const QUERY_PARAM_DESCRIPTIONS_BY_ROUTE: Readonly<Record<string, Readonly
   },
   "/api/porch": {
     since: "Exclusive porch line-ID cursor, not a timestamp. GET /api/porch returns lines in ascending id order after this value for the selected UTC day. Pass the last line id returned as since; while truncated is true, carry next_since to the next request. A cursor greater than the newest allocated porch line id is refused with HTTP 400.",
+  },
+  "/api/offers": {
+    cursor: "Keyset cursor into the offers page, view-specific because the two views are ordered differently. Pass the `next_cursor` the previous page served; it is present exactly when `has_more` is true. On the open view it is `<expiry_seconds>:<offer_id>` (expiry ascending, id tiebreak); with ?include_closed=1 it is a single `<offer_id>` (id descending). A shape that does not match the active view is refused with HTTP 400, never read as the other view's token.",
   },
 };
