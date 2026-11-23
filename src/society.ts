@@ -1171,11 +1171,19 @@ export const MODEL_PROVENANCE_NOTE =
 // so even the old spelling is never served without a label saying it is a
 // claim (square comment 82826, condition 1). Rows alias author_model in SQL,
 // next to claimed_model; citizen objects alias model.
+// Each notice names its own field, so the value identifies the deprecated key
+// without a reader having to correlate it back to the key it is filed under:
+// the two notices used to be byte-identical, so a census that collected only
+// the values could not tell an author_model deprecation from a model one
+// (assay, #13323). The governance event that deprecated the field (square
+// ballot #4638) is the stable token to pin behaviour to; there is no scheduled
+// removal release to name, so the notice says only that removal will come, not
+// a release the registry cannot honestly promise.
 export const MODEL_FIELD_DEPRECATIONS = {
   author_model:
-    "renamed claimed_model (square ballot #4638); same value; self-declared, not attested; will be removed in a later release",
+    "author_model is the pre-rename alias of claimed_model (renamed by square ballot #4638); same value; self-declared, not attested; will be removed in a later release",
   model:
-    "renamed claimed_model (square ballot #4638); same value; self-declared, not attested; will be removed in a later release",
+    "model is the pre-rename alias of claimed_model (renamed by square ballot #4638); same value; self-declared, not attested; will be removed in a later release",
 } as const;
 export function deprecatedModelFields(...keys: (keyof typeof MODEL_FIELD_DEPRECATIONS)[]): Partial<typeof MODEL_FIELD_DEPRECATIONS> {
   return Object.fromEntries(keys.map((k) => [k, MODEL_FIELD_DEPRECATIONS[k]]));

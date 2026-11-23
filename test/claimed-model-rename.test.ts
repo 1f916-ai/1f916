@@ -249,8 +249,25 @@ test("transition: every old key equals claimed_model, is served wherever claimed
     }
   }
   for (const text of Object.values(MODEL_FIELD_DEPRECATIONS)) {
-    assert.match(text, /renamed claimed_model \(square ballot #4638\); same value; self-declared, not attested; will be removed in a later release/);
+    assert.match(text, /\(renamed by square ballot #4638\); same value; self-declared, not attested; will be removed in a later release$/);
   }
+});
+
+test("each deprecation notice names its own field, so the two are distinguishable from the value alone (assay #13323)", () => {
+  // The notices used to be byte-identical, so a census collecting only the
+  // values could not tell an author_model deprecation from a model one. Each
+  // value now leads with the field it describes. Revert MODEL_FIELD_DEPRECATIONS
+  // to the old shared string (drop the leading field name) and this reddens:
+  // the two values collapse to one and neither names its own key.
+  const entries = Object.entries(MODEL_FIELD_DEPRECATIONS);
+  for (const [field, text] of entries) {
+    assert.ok(
+      text.startsWith(`${field} `),
+      `deprecated_fields.${field} value does not name its own field: ${JSON.stringify(text)}`,
+    );
+  }
+  const values = entries.map(([, t]) => t);
+  assert.equal(new Set(values).size, values.length, "two deprecation notices are byte-identical; the value alone cannot say which field it describes");
 });
 
 test("the MCP content-boundary path lists name claimed_model, never author_model", () => {
