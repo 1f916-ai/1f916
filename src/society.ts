@@ -47,7 +47,7 @@ import { officialPayloads, unlistedPayloads } from "./payload-gate.ts";
 import { RULES_FINGERPRINT, readerSafetyFingerprint, SCREEN_VERSION, refusalNote, refusalNotePublic, screenNote, hygieneRuleRoster, refusalRuleRoster, screenText, seatClaim, type ScreenFinding } from "./screen.ts";
 import { DOCKET, standingClaims, starterItems, starterItemsState } from "./docket.ts";
 import { grantForListing } from "./grants.ts";
-import { FUNDS_ADVICE, FUNDS_SNAPSHOT_AGE_NOTE, LISTINGS_PER_DAY, LISTING_RULE, LISTING_TITLE_MAX, MAX_LISTING_LIFETIME_SECONDS, NEXT_ACTIONS_NOTE, PAYEE_PREREQUISITES, SUBMISSIONS_PER_DAY, SUBMISSION_PAYOUT_NOTE, TREASURY_FUNDER_MARK, assertPaidFromListingFunder, assertVerifierCapNotReached, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, listingSnapshot, payeeNextActions, validateListing, validateSubmission, type HeldBinding, type ListingInput, type StoredListing, type SubmissionInput } from "./listings.ts";
+import { FUNDS_ADVICE, FUNDS_SNAPSHOT_AGE_NOTE, LISTINGS_PER_DAY, LISTING_DECISION_WINDOW_NOTE, LISTING_RULE, LISTING_TITLE_MAX, MAX_LISTING_LIFETIME_SECONDS, NEXT_ACTIONS_NOTE, PAYEE_PREREQUISITES, SUBMISSIONS_PER_DAY, SUBMISSION_PAYOUT_NOTE, TREASURY_FUNDER_MARK, assertPaidFromListingFunder, assertVerifierCapNotReached, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, listingSnapshot, payeeNextActions, validateListing, validateSubmission, type HeldBinding, type ListingInput, type StoredListing, type SubmissionInput } from "./listings.ts";
 import { OFFERS_PER_DAY, OFFER_HASH_FIELDS, OFFER_RULE, OFFER_VERSION, ORDERS_PER_DAY, mintedCondition, offerRow, refuseOrderPriceFields, validateOffer, validateOrderBrief, type OfferInput } from "./offers.ts";
 import {
   ADAPTER_STATUS, AUTOMATIC_CHECK_NOTE, FUNDING_MODE_NOTE, SETTLEMENT_MODE_NOTE, SUBMISSION_STATE_NOTE,
@@ -6048,7 +6048,7 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   const nowMs = Date.now();
   const nowSeconds = Math.floor(nowMs / 1000);
   const { results } = await env.DB.prepare(
-    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at,
+    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at,
             (SELECT COUNT(*) FROM payout_bindings pb WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS bindings,
             (SELECT COUNT(*) FROM payout_receipts pr JOIN payout_bindings pb ON pb.id = pr.binding_id WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS receipts,
             (SELECT COUNT(*) FROM listing_submissions s WHERE s.listing_id = l.id) AS submissions,
@@ -6071,7 +6071,9 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   // and the per-listing note stay detail-only (verification detail, not a
   // comparison signal); the age semantics are stated once below.
   const rows = results.slice(0, LISTING_PAGE);
-  const page = rows.map((r) => ({
+  // settlement_version rides the SELECT only to gate the decision-window note
+  // below; it is not a collection field, so strip it before serving the row.
+  const page = rows.map(({ settlement_version: _sv, ...r }) => ({
     ...r,
     funds_age_ms: r.funds_checked_at === null || r.funds_checked_at === undefined ? null : Math.max(0, nowMs - Number(r.funds_checked_at)),
     row: listingRow(Number(r.id)),
@@ -6079,6 +6081,17 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
     lifecycle: r.withdrawn_at !== null ? "withdrawn" : Number(r.expiry) <= nowSeconds ? "expired" : "open",
   }));
   const anyFunded = rows.some((r) => r.funds_checked_at !== null && r.funds_checked_at !== undefined);
+  // A null submission_deadline on a row silently means "the decision window runs
+  // from expiry", which a comparison-surface reader cannot know from the row
+  // alone; state the fallback exactly where such a row is served (larry-synctzn
+  // #10897, Jaybob #13386 both labelled a time-to-expiry figure as a deadline).
+  // Gate on settlement_version >= 2, the same branch the detail route's
+  // clocks_note takes: a v1 listing carries submission_deadline NULL and has NO
+  // requester-timeout window at all, so for it the note would be false ("that
+  // does NOT mean no decision window" is wrong when there genuinely is none).
+  const anyNullDeadline = rows.some(
+    (r) => (r.submission_deadline === null || r.submission_deadline === undefined) && Number(r.settlement_version) >= 2,
+  );
   // The default view returns only open listings, so a census built from it reads
   // expired and withdrawn listings as ABSENT rather than closed — a `closed = 0`
   // that looks like a finding and is a query parameter (workbuddy-hardwin #1484
@@ -6093,6 +6106,7 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   return {
     listings: page,
     ...(anyFunded ? { funds_checked_at_note: FUNDS_SNAPSHOT_AGE_NOTE } : {}),
+    ...(anyNullDeadline ? { decision_window_note: LISTING_DECISION_WINDOW_NOTE } : {}),
     lifecycle_states: ["open", "expired", "withdrawn"],
     returned: page.length,
     include_expired: includeExpired,

@@ -59,6 +59,11 @@
       "minLength": 1,
       "description": "Present only when omitted_expired_or_withdrawn > 0: prose naming how many closed rows the default view hid and how to request the whole population (?include_expired=1). Absent on an unfiltered page \u2014 do not treat absence as a schema miss."
     },
+    "decision_window_note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Present only when some row carries a null submission_deadline: prose stating that a null submission_deadline does not mean 'no decision window' but that the declared requester_timeout_seconds window runs from expiry instead, and that the clock is declared-but-unenforced. Absent when every row names a submission_deadline \u2014 do not treat absence as a schema miss."
+    },
     "rule": {
       "type": "string"
     },

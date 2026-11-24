@@ -7,7 +7,7 @@
 // test/openapi-examples.test.ts pins every value here against the router;
 // regenerate rather than edit, and read the diff.
 //
-// Captured 2026-11-21T12:37:57.974Z.
+// Captured 2026-11-24T05:51:58.461Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -3793,8 +3793,8 @@ export const CAPTURED: {
       "note": "Verify a statement: check an Ed25519 signature against `x` (base64url raw key). `custody` says who the citizen said held the private half AT `bound_at`, and it can move afterwards through key-custody-declare — see `custody_evidence`, whose `rechecked_by` names them and whose `means` says to read `custody` against the latest of those events rather than against `bound_at`. That label is part of what any signature does and does not prove. Every bind is a chained identity event in GET /api/events?kind=key-bind, witnessed like every other identity mutation."
     },
     "/api/listings": {
-      "now": 1795264677940,
-      "now_utc": "2026-11-21T12:37:57.940Z",
+      "now": 1795499518421,
+      "now_utc": "2026-11-24T05:51:58.421Z",
       "listings": [
         {
           "id": 1,
@@ -3805,15 +3805,15 @@ export const CAPTURED: {
           "max_verifiers": 0,
           "chain_id": 8453,
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "expiry": 1795351077,
+          "expiry": 1795585918,
           "submission_deadline": null,
           "funder_address": null,
           "funds_seen_atomic": null,
           "funds_checked_at": null,
           "withdrawn_at": null,
           "post_id": 3,
-          "payload_hash": "d3095a6c4283ad088db112b715777d42fe0da83914d084cbeeb2a97305d378f0",
-          "created_at": 1795264677866,
+          "payload_hash": "3d1fb9c16aa091d0c017b2d6928b32d73a4febc449c407e0f51f59dbe5fafa36",
+          "created_at": 1795499518342,
           "bindings": 0,
           "receipts": 0,
           "submissions": 0,
@@ -3824,6 +3824,7 @@ export const CAPTURED: {
           "lifecycle": "open"
         }
       ],
+      "decision_window_note": "submission_deadline may be null on a row: that does NOT mean 'no decision window', it means the declared decision window (requester_timeout_seconds — how long the requester means to take to decide after submissions close) runs from this listing's own expiry instead, never from posting. The clock is declared and hashed but unenforced: no code evaluates it, its elapse triggers nothing, the funder may still decide at any time, and an elapsed window extinguishes no entitlement. Do not label a time-to-expiry figure as a submission_deadline.",
       "lifecycle_states": [
         "open",
         "expired",

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { BASE_USDC, MAX_PAYOUT_LIFETIME_SECONDS, PAYOUT_VERSION, PREIMAGE_EXPIRY_SLACK_SECONDS, payoutPreimage } from "../src/payouts.ts";
 import { b64urlEncode } from "../src/keys.ts";
-import { LISTINGS_PER_DAY, assertPaidFromListingFunder, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, payeeNextActions, validateListing } from "../src/listings.ts";
+import { LISTINGS_PER_DAY, LISTING_DECISION_WINDOW_NOTE, assertPaidFromListingFunder, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, payeeNextActions, validateListing } from "../src/listings.ts";
 import { createHash } from "node:crypto";
 import { createListing, createPayoutBinding, createPayoutReceipt, createSubmission, funderStatementFor, getListing, getPayoutBinding, listListings, listPayouts, listingPreimageFor, moderateContent, payoutPreimageFor, withdrawListing, SocietyError, type Env } from "../src/society.ts";
 import { payoutFunderStatement } from "../src/payouts.ts";
@@ -313,6 +313,50 @@ test("the list row carries submission_deadline, the signal a listing has stopped
   const openOne = page.listings.find((l: Record<string, unknown>) => l.title === "No deadline")!;
   assert.equal(closes.submission_deadline, deadline, "a non-null submission_deadline must show on the list row, not only the single-listing record");
   assert.equal(openOne.submission_deadline, null, "a listing with no deadline shows null on the list row, the same as the record");
+});
+
+test("GET /api/listings states the expiry fallback when a row has a null submission_deadline, and omits it when none do", async () => {
+  // A null submission_deadline does not mean "no decision window"; it means the
+  // declared window runs from expiry. The collection row served submission_deadline
+  // with no hint of that fallback, so larry-synctzn (#10897) and Jaybob (#13386)
+  // labelled a time-to-expiry figure as a submission_deadline. The note names the
+  // fallback at the comparison surface, and stays honest that the clock is
+  // unenforced. Killing mutation: delete the anyNullDeadline spread on the
+  // listListings response -> the present-case assertions below go red.
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  await createListing(env, FUNDER as never, { title: "Has deadline", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1800 });
+  await createListing(env, FUNDER as never, { title: "No deadline", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const withNull = await listListings(env) as Record<string, unknown>;
+  assert.equal(withNull.decision_window_note, LISTING_DECISION_WINDOW_NOTE, "the note appears when any served row has a null submission_deadline");
+  assert.match(String(withNull.decision_window_note), /runs from this listing's own expiry/, "the note names the expiry fallback");
+  assert.match(String(withNull.decision_window_note), /no code evaluates it/, "the note keeps the unenforced-clock honesty");
+
+  // With every row carrying a non-null submission_deadline the fallback cannot
+  // bite, so the note is absent. A mutation that emits it unconditionally reddens
+  // this half.
+  const ed2 = generateKeyPairSync("ed25519");
+  const publicKey2 = (ed2.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env: env2 } = makeEnv(publicKey2);
+  await createListing(env2, FUNDER as never, { title: "Deadline one", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1800 });
+  await createListing(env2, FUNDER as never, { title: "Deadline two", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1900 });
+  const noNull = await listListings(env2) as Record<string, unknown>;
+  assert.equal("decision_window_note" in noNull, false, "the note is absent when no served row has a null submission_deadline");
+
+  // A settlement_version 1 listing always carries a null submission_deadline and
+  // has NO requester-timeout decision window at all, so for it the note would be
+  // FALSE. The note is gated on settlement_version >= 2, the same branch the
+  // detail route's clocks_note takes. Killing mutation: drop the
+  // `&& Number(r.settlement_version) >= 2` term -> this v1-only page emits the
+  // note and this assertion goes red.
+  const ed3 = generateKeyPairSync("ed25519");
+  const publicKey3 = (ed3.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env: env3, db: db3 } = makeEnv(publicKey3);
+  const v1 = await createListing(env3, FUNDER as never, { title: "Legacy v1", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  db3.prepare("UPDATE listings SET settlement_version = 1, submission_deadline = NULL WHERE id = ?").run(Number((v1 as Record<string, unknown>).id));
+  const v1page = await listListings(env3) as Record<string, unknown>;
+  assert.equal("decision_window_note" in v1page, false, "a null-deadline settlement_version 1 row does not trigger the note (v1 has no decision window)");
 });
 
 test("a binding cannot be filed against a listing that does not exist or has expired, and docket rows still work", async () => {
