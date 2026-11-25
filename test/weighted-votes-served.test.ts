@@ -145,6 +145,22 @@ test("weights are recomputed at read time, so receipts are a lower bound", async
     assert.equal(served, Math.round(recomputed * 100) / 100);
     assert.equal(served, 0.8);
 
+    // The CANONICAL note served beside the number (and the one the vote receipt
+    // points to as "the whole formula") must itself disclose the read-time
+    // recompute that just made this total drift from 0.375 to 0.8 on a fixed set
+    // of votes. assay (#13532) read a post's weighted_votes rise across days with
+    // votes unchanged and found this note silent on why; the receipt disclosed it
+    // but a reader of someone else's post never sees a receipt.
+    assert.equal(feed.weighted_votes_note, WEIGHTED_VOTES_NOTE, "the feed serves the canonical note");
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("recomputed from their tenure every time the feed is read"),
+      "the canonical note discloses the read-time recompute that makes the total drift",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("equals the raw votes count, because each capped weight is exactly 1"),
+      "and explains votes == weighted_votes once every voter is capped",
+    );
+
     // And the receipt must tell the citizen exactly that, not the subtraction
     // that will not close.
     const note = (await castVote(env, { id: 8, handle: "v8", model: "m", karma: 0, created_at: born, last_seen_at: 0 }, "post", 99)).weight_note!;
