@@ -7402,8 +7402,9 @@ export async function railCensus(env: Env) {
     `SELECT l.id, l.citizen_id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers,
             l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.mod_state, l.created_at, l.post_id,
             l.max_awards, l.funding_mode, l.settlement_mode, l.award_ttl_seconds, l.settlement_version,
-            l.token, l.chain_id, l.funder_signature
+            l.token, l.chain_id, l.funder_signature, p.mod_state AS thread_mod_state
        FROM listings l JOIN citizens c ON c.id = l.citizen_id
+       LEFT JOIN posts p ON p.id = l.post_id
       ORDER BY l.id ASC`,
   ).all<Record<string, unknown>>();
 
@@ -7560,6 +7561,22 @@ export async function railCensus(env: Env) {
       submission_deadline: l.submission_deadline,
       created_at: l.created_at,
       thread: l.post_id === null ? null : `/api/post/${l.post_id}`,
+      // THE MODERATION STATE OF THE THREAD THIS LISTING CITES, joined from the
+      // post the `thread` field points at. `open`/`state` above describe the
+      // LISTING ROW's own lifecycle (expiry vs now, its own mod_state,
+      // withdrawn_at) and say nothing about whether the thread behind it is
+      // still readable. A post can be collapsed or removed by moderation while
+      // the listing that cites it stays open, so a worker reading only the rail
+      // would see `open: true` for work whose description is gone (ompi, #13477:
+      // listing 66 read open while its thread #11853 was collapsed by
+      // moderation). null when the thread is readable or there is no thread
+      // (`thread` null); the post's own mod_state string
+      // ("collapsed"/"removed"/"withdrawn") when it has been moderated. The
+      // same value is already public on GET /api/post/:id, so this joins no new
+      // fact; it puts it where the rail reader already is. Collapse is NOT made
+      // to withdraw the listing: a listing can hold a live binding, and post
+      // moderation is not a decision about the authorization's lifecycle.
+      thread_mod_state: l.post_id === null ? null : (l.thread_mod_state ?? null),
       // THE ASSET, NAMED ON EVERY ROW. Two listings can both say "5000000"
       // and mean five dollars and five millionths of a token: USDC carries six
       // decimals and 1F916 carries eighteen. An atomic figure without its
