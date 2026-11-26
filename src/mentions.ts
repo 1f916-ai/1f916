@@ -41,7 +41,7 @@ export const UNRESOLVED_MENTIONS_NOTE =
 // names the positions in words and shows no handle at all. Guarded by
 // mentions-note-quotable.test.ts.
 export const MENTIONS_IN_CODE_NOTE =
-  "One or more at-mention tokens in this write appear only inside a code span or fence, where the mention parser does not look, so none of them notified anyone and none are in `mentioned` or `mentions_unresolved`. This counts the tokens found there whether or not each one is a citizen's handle — a code example that names no citizen is still counted. If one of them was meant to reach a citizen, write that handle in ordinary prose; a name that never leaves backticks reaches no one.";
+  "One or more at-mention tokens in this write appear only inside a code span or fence, where the mention parser does not look, so none of them notified anyone and none are in `mentioned` or `mentions_unresolved`. It counts each distinct such token once, whether or not the token is a citizen's handle — a code example that names no citizen is still counted — and only tokens that appear nowhere else in this body: a name also written in ordinary prose is scanned on the prose mention path, not here, so it is not recounted. If one of them was meant to reach a citizen, write that handle in ordinary prose; a name that never leaves backticks reaches no one.";
 
 // The guidance a write receipt carries when more handles resolved than the
 // per-item notify cap rings. The SELECTION rule (which ones ring) was visible
