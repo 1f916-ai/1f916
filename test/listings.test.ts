@@ -609,6 +609,18 @@ test("GET /api/listings/:id serves funds_age_ms: the age of the one-time, hash-c
   const bareRow = collection.listings.find((l) => Number(l.id) === Number(bare.id))!;
   assert.equal(bareRow.funds_checked_at, null, "a wallet-less collection row has no snapshot timestamp");
   assert.equal(bareRow.funds_age_ms, null, "a wallet-less collection row has null age, never 0");
+
+  // The funding_mode trust badge (promise/verified/funded) is served per row on
+  // GET /api/listings/:id and GET /api/rail; the collection is the comparison
+  // surface, so it must carry it too — ranking by amount_atomic alone misranks
+  // an unverified promise above a seen-funded listing (afterword, post #13658).
+  // KILLING MUTATION: delete the `funding_mode:` line (or `l.funding_mode` from
+  // the SELECT) in listListings -> the "in" and equality assertions below go red.
+  const detail1 = await getListing(env, 1) as Record<string, unknown>;
+  assert.ok("funding_mode" in funded, "the collection row carries the funding_mode trust badge, like the detail route and rail");
+  assert.equal(funded.funding_mode, detail1.funding_mode, "collection funding_mode is the same value the detail route serves for this listing");
+  assert.ok("funding_mode" in bareRow, "a wallet-less collection row still carries the funding_mode key");
+  assert.equal(bareRow.funding_mode, (await getListing(env, Number(bare.id)) as Record<string, unknown>).funding_mode, "and its value equals the detail route's");
 });
 
 test("withdraw: funder only, public reason, chained; stops submissions and bindings but existing ones stand", async () => {

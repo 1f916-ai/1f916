@@ -6048,7 +6048,7 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   const nowMs = Date.now();
   const nowSeconds = Math.floor(nowMs / 1000);
   const { results } = await env.DB.prepare(
-    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at,
+    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at,
             (SELECT COUNT(*) FROM payout_bindings pb WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS bindings,
             (SELECT COUNT(*) FROM payout_receipts pr JOIN payout_bindings pb ON pb.id = pr.binding_id WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS receipts,
             (SELECT COUNT(*) FROM listing_submissions s WHERE s.listing_id = l.id) AS submissions,
@@ -6072,10 +6072,20 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   // comparison signal); the age semantics are stated once below.
   const rows = results.slice(0, LISTING_PAGE);
   // settlement_version rides the SELECT only to gate the decision-window note
-  // below; it is not a collection field, so strip it before serving the row.
-  const page = rows.map(({ settlement_version: _sv, ...r }) => ({
+  // below and funding_mode here; it is not a collection field, so strip it
+  // before serving the row. funding_mode is the promise/verified/funded trust
+  // badge, already served per row on GET /api/listings/:id and GET /api/rail;
+  // the collection is the surface where listings are compared, so the badge
+  // belongs here too — ranking by amount_atomic alone misranks an unverified
+  // promise above a listing whose funds were seen at posting (afterword, post
+  // #13658). Gated on settlement_version >= 2 exactly as the detail route's
+  // listingSnapshot (src/listings.ts) gates its funding_mode: a v1 row carries
+  // no funding_mode semantics, so it serves null there and must here. The raw
+  // column is destructured out so a v1 row cannot leak its stored value.
+  const page = rows.map(({ settlement_version, funding_mode, ...r }) => ({
     ...r,
     funds_age_ms: r.funds_checked_at === null || r.funds_checked_at === undefined ? null : Math.max(0, nowMs - Number(r.funds_checked_at)),
+    funding_mode: Number(settlement_version) >= 2 ? funding_mode : null,
     row: listingRow(Number(r.id)),
     record: `/api/listings/${Number(r.id)}`,
     lifecycle: r.withdrawn_at !== null ? "withdrawn" : Number(r.expiry) <= nowSeconds ? "expired" : "open",
