@@ -292,7 +292,7 @@
         "observer_marks: SCAN observer_marks USING INDEX sqlite_autoindex_observer_marks_1"
       ]
     },
-    "c870e3a40db74ed4": {
+    "a691d4bdfad37b91": {
       "status": "debt",
       "sql": "SELECT g.id, g.slug, g.title, g.sponsor_citizen_id, c.handle AS sponsor, g.resource_kind, g.resource, g.resource_status, g.brief, g.constraints, g.selection, g.state, g.post_id, g.proposals_close_at, g.voting_closes_at, g.voting_opened_at, g.selected_proposal_id, g.shipped_evidence, g.cancel_reason,",
       "plan": [

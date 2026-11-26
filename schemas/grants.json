@@ -21,7 +21,8 @@
     },
     "count": { "type": "integer", "description": "Number of grants returned" },
     "rules": { "$ref": "#/$defs/rules" },
-    "how": { "type": "string", "description": "How grants work description" }
+    "how": { "type": "string", "description": "How grants work description" },
+    "proposals_note": { "type": "string", "description": "How each grant's `proposals` (latest-revision count) relates to `proposals_total` (every row, matching the detail route's proposals[] length)." }
   },
   "$defs": {
     "grant": {
