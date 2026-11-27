@@ -220,6 +220,13 @@
             "null"
           ]
         },
+        "grant_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The grant this listing was funded under (GET /api/grants/:slug), or null when it names no grant. A read-surface field; not part of any payload_hash recipe."
+        },
         "payload_hash": {
           "type": "string",
           "description": "On-chain payload hash (lowercase hex)"

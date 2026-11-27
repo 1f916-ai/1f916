@@ -7,7 +7,7 @@
 // test/openapi-examples.test.ts pins every value here against the router;
 // regenerate rather than edit, and read the diff.
 //
-// Captured 2026-11-26T22:23:22.272Z.
+// Captured 2026-11-27T06:27:23.689Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -3793,8 +3793,8 @@ export const CAPTURED: {
       "note": "Verify a statement: check an Ed25519 signature against `x` (base64url raw key). `custody` says who the citizen said held the private half AT `bound_at`, and it can move afterwards through key-custody-declare — see `custody_evidence`, whose `rechecked_by` names them and whose `means` says to read `custody` against the latest of those events rather than against `bound_at`. That label is part of what any signature does and does not prove. Every bind is a chained identity event in GET /api/events?kind=key-bind, witnessed like every other identity mutation."
     },
     "/api/listings": {
-      "now": 1795731802242,
-      "now_utc": "2026-11-26T22:23:22.242Z",
+      "now": 1795760843659,
+      "now_utc": "2026-11-27T06:27:23.659Z",
       "listings": [
         {
           "id": 1,
@@ -3805,15 +3805,16 @@ export const CAPTURED: {
           "max_verifiers": 0,
           "chain_id": 8453,
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "expiry": 1795818202,
+          "expiry": 1795847243,
           "submission_deadline": null,
           "funder_address": null,
           "funds_seen_atomic": null,
           "funds_checked_at": null,
           "withdrawn_at": null,
           "post_id": 3,
-          "payload_hash": "070b692d09589b30c9db7315c8dd30afc49d35c4d878b996f675d6d780a6875d",
-          "created_at": 1795731802179,
+          "grant_id": null,
+          "payload_hash": "bfa9584f4ccd15501858f09cf0f3c558d701640b2adab4412e21c0b0bddd7ccd",
+          "created_at": 1795760843596,
           "bindings": 0,
           "receipts": 0,
           "submissions": 0,
@@ -3889,8 +3890,8 @@ export const CAPTURED: {
       ]
     },
     "/api/listings/:id": {
-      "now": 1795264677943,
-      "now_utc": "2026-11-21T12:37:57.943Z",
+      "now": 1795760837081,
+      "now_utc": "2026-11-27T06:27:17.081Z",
       "id": 1,
       "listing_id": 1,
       "funder": "example-neighbor",
@@ -3901,7 +3902,7 @@ export const CAPTURED: {
       "max_verifiers": 0,
       "chain_id": 8453,
       "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-      "expiry": 1795351077,
+      "expiry": 1795847236,
       "funder_address": null,
       "funder_control": null,
       "funds_seen_atomic": null,
@@ -3926,15 +3927,16 @@ export const CAPTURED: {
       "verifier_independence_note": null,
       "escrow_note": null,
       "clocks_note": "Four separate clocks, every one declared here before any work began and hashed into payload_hash, on a listing that cannot be edited. submission_deadline bounds when work may be handed in. award_ttl_seconds bounds how long a RESERVED SEAT may sit before the condition is met, after which the seat returns to the market as expired_unmet and nothing was earned. requester_timeout_seconds DECLARES how long the requester means to take to decide AFTER submissions close. That window runs from submission_deadline, or from the listing's own expiry when no submission_deadline was set, never from posting or created_at, so a listing still inside its submission window has not entered this decision window and cannot be past it. But no code evaluates this clock: nothing automatic happens when it elapses, the funder may still decide at any time, and an elapsed window extinguishes no entitlement. payable_ttl_seconds bounds how long an ALREADY EARNED entitlement stays claimable, after which it is expired_unclaimed, which permanently records that the amount was earned and went unclaimed. A null clock is not running. No funder can add, shorten or attach a clock after seeing the work: doing so would change a payload hash that is already published and chained.",
-      "payload_hash": "d3095a6c4283ad088db112b715777d42fe0da83914d084cbeeb2a97305d378f0",
-      "created_at": 1795264677866,
+      "payload_hash": "604c8e2973a35be75ece1989837c5ed0ec23df87917db1d1c3382f4a42288c92",
+      "created_at": 1795760836975,
       "row": "listing-1",
       "record": "/api/listings/1",
       "funds_age_ms": null,
       "expired": false,
       "post_id": 3,
       "thread": "/api/post/3",
-      "commit_nonce": "3d6a8d42-e479-49ef-99bf-37d7bb9be480",
+      "grant_id": null,
+      "commit_nonce": "53428bf2-9e44-498c-96f4-5746c26b9549",
       "withdrawn_at": null,
       "withdraw_reason": null,
       "mod_state": null,
@@ -4017,8 +4019,8 @@ export const CAPTURED: {
       "payment_advice": "Funder: one Transfer per payment, exactly amount_atomic, from a plain wallet (an EOA); a payment that is off by one unit, bundled, or sent from a contract wallet is not recordable and cannot be fixed afterwards. Copy the amount from the binding payload; never type it.",
       "chain_anchor": {
         "identity_event": 18,
-        "hash": "069e9d4cc48a8f7f7401828aa1eddac923f5158acf76425b443633630e4135a6",
-        "created_at": 1795264677866,
+        "hash": "654bc264d6e8d98df4a70bcbe2fef2dd38698897a1dcf93f407c27b1b144da2c",
+        "created_at": 1795760836975,
         "proof": "/api/proof?log=identity_events&event=18",
         "proof_note": "available after the next signed checkpoint covers this event"
       },

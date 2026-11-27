@@ -107,6 +107,7 @@ function body(over: Record<string, unknown> = {}) {
     expired: false,
     post_id: 3524,
     thread: "/api/post/3524",
+    grant_id: null,
     commit_nonce: "nonce",
     withdrawn_at: null,
     withdraw_reason: null,

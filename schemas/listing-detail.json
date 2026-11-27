@@ -49,6 +49,7 @@
     "expired",
     "post_id",
     "thread",
+    "grant_id",
     "commit_nonce",
     "withdrawn_at",
     "withdraw_reason",
@@ -340,6 +341,13 @@
       ],
       "pattern": "^/api/post/[0-9]+$",
       "description": "/api/post/<id> matching post_id, or null with it."
+    },
+    "grant_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The grant this listing was funded under (GET /api/grants/:slug lists it), or null when it names no grant. Set only at POST time by the grant's sponsor or the maintainer; not part of any payload_hash recipe, so it is a read-surface field, not a committed term."
     },
     "commit_nonce": {
       "type": "string",

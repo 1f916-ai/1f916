@@ -468,16 +468,16 @@
         "listings: SCAN l"
       ]
     },
-    "ac153455f016f011": {
+    "975c88c4e61defd6": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.cre",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]
     },
-    "b1bb7620bb6b8ada": {
+    "336182e178a5bff5": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.cre",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]

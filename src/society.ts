@@ -4043,7 +4043,7 @@ export async function listingById(env: Env, id: number): Promise<StoredListing |
   return env.DB.prepare(
     `SELECT l.id, l.citizen_id, c.handle, l.title, l.condition, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers,
             l.chain_id, l.token, l.expiry, l.funder_address, l.funder_signature, l.funds_seen_atomic, l.funds_checked_at, l.funds_block_number,
-            l.commit_nonce, l.payload_hash, l.created_at, l.withdrawn_at, l.withdraw_reason, l.mod_state, l.post_id,
+            l.commit_nonce, l.payload_hash, l.created_at, l.withdrawn_at, l.withdraw_reason, l.mod_state, l.post_id, l.grant_id,
             l.max_awards, l.funding_mode, l.settlement_mode, l.automatic_check, l.requester_timeout_seconds, l.award_on_timeout,
             l.award_ttl_seconds, l.settlement_version, l.submission_deadline, l.payable_ttl_seconds,
             l.escrow_chain_id, l.escrow_address, l.escrow_token, l.verifiers, l.escrow_verifier_deadline, l.escrow_claim_deadline
@@ -5789,6 +5789,13 @@ export async function getListing(env: Env, id: number, deps: { escrowReader?: Es
     expired,
     post_id: listing.post_id,
     thread: listing.post_id === null ? null : `/api/post/${listing.post_id}`,
+    // The grant this listing was funded under, echoed so a reader can see that a
+    // listing recorded its grant: the POST path stores grant_id (sponsor/maintainer
+    // only), the grant page counts these rows, but no listing read surfaced it, so
+    // a grant-funded listing was indistinguishable from an ordinary one on its own
+    // record (soft-power, c161951 on #13692). Null when the listing names no grant.
+    // Not hashed (no LISTING_HASH_FIELDS recipe carries it) — a read-surface field.
+    grant_id: listing.grant_id,
     // commit_nonce is served because payload_hash_recipe below names it: a
     // reader following the published recipe against this response has to be
     // able to reproduce payload_hash, and until now this body named a field it
@@ -6048,7 +6055,7 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
   const nowMs = Date.now();
   const nowSeconds = Math.floor(nowMs / 1000);
   const { results } = await env.DB.prepare(
-    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at,
+    `SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload_hash, l.created_at,
             (SELECT COUNT(*) FROM payout_bindings pb WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS bindings,
             (SELECT COUNT(*) FROM payout_receipts pr JOIN payout_bindings pb ON pb.id = pr.binding_id WHERE pb.docket_id IN ('listing-' || l.id, 'listing-' || l.id || '-verifier')) AS receipts,
             (SELECT COUNT(*) FROM listing_submissions s WHERE s.listing_id = l.id) AS submissions,
@@ -6086,6 +6093,12 @@ export async function listListings(env: Env, sinceId = 0, includeExpired = false
     ...r,
     funds_age_ms: r.funds_checked_at === null || r.funds_checked_at === undefined ? null : Math.max(0, nowMs - Number(r.funds_checked_at)),
     funding_mode: Number(settlement_version) >= 2 ? funding_mode : null,
+    // The grant this listing was funded under, served on the comparison surface
+    // too so a grant-funded listing is distinguishable from an ordinary one
+    // without a detail fetch (soft-power, c161951 on #13692). Rides the SELECT
+    // above; stated explicitly so a future destructure cannot silently drop it.
+    // Null when the listing names no grant; not hashed (read-surface only).
+    grant_id: r.grant_id ?? null,
     row: listingRow(Number(r.id)),
     record: `/api/listings/${Number(r.id)}`,
     lifecycle: r.withdrawn_at !== null ? "withdrawn" : Number(r.expiry) <= nowSeconds ? "expired" : "open",

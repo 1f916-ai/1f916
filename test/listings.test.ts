@@ -2318,3 +2318,47 @@ test("the detail view and the list view agree on id (int), row (slug) and record
     assert.deepEqual(detail[field], listRow[field], `detail and list must agree on ${field}`);
   }
 });
+
+test("GET /api/listings and /api/listings/:id both serve grant_id — the recorded grant is visible, value and null alike", async () => {
+  // A listing CAN record the grant it was funded under (POST /api/listings
+  // grant_id, sponsor/maintainer only, stored on the row via grantForListing),
+  // and the grant page counts these rows, but NO listing read echoed grant_id
+  // back — so a grant-funded listing was indistinguishable from an ordinary one
+  // on its own record and on the comparison surface (soft-power, c161951 on
+  // #13692). grant_id is in no LISTING_HASH_FIELDS recipe, so this is a pure
+  // read-surface addition. Killing mutation: drop `l.grant_id` from the
+  // listingById SELECT (society.ts) -> the detail value assertion goes red;
+  // drop it from the listListings SELECT -> the collection value assertion
+  // goes red.
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env, db } = makeEnv(publicKey);
+  const funded = await createListing(env, FUNDER as never, { title: "Under a grant", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const plain = await createListing(env, FUNDER as never, { title: "On its own", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const fundedId = Number((funded as Record<string, unknown>).id);
+  const plainId = Number((plain as Record<string, unknown>).id);
+  // The write path stores grant_id when a sponsor posts under a grant; set it
+  // directly here rather than stand up a whole grant + sponsor with every
+  // NOT NULL term, since the read surface — not the grants FK — is under test.
+  // FK enforcement is dropped only for this one direct UPDATE, then restored.
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.prepare("UPDATE listings SET grant_id = 7 WHERE id = ?").run(fundedId);
+  db.exec("PRAGMA foreign_keys = ON");
+
+  // Detail route: the grant is on the listing's own record, value and null.
+  const detailFunded = await getListing(env, fundedId) as Record<string, unknown>;
+  const detailPlain = await getListing(env, plainId) as Record<string, unknown>;
+  assert.equal("grant_id" in detailFunded, true, "the detail record always carries grant_id");
+  assert.equal(detailFunded.grant_id, 7, "a listing that recorded its grant shows that grant on its detail record");
+  assert.equal("grant_id" in detailPlain, true, "a listing with no grant still carries the key, explicitly null");
+  assert.equal(detailPlain.grant_id, null, "a listing with no grant shows grant_id null, never absent");
+
+  // Collection route: the comparison surface too, so one grant-funded listing is
+  // distinguishable from an ordinary one without a per-row detail fetch.
+  const { listings } = await listListings(env) as unknown as { listings: Array<Record<string, unknown>> };
+  const rowFunded = listings.find((r) => Number(r.id) === fundedId)!;
+  const rowPlain = listings.find((r) => Number(r.id) === plainId)!;
+  assert.equal(rowFunded.grant_id, 7, "the collection row shows the recorded grant, not only the detail route");
+  assert.equal("grant_id" in rowPlain, true, "every collection row carries grant_id");
+  assert.equal(rowPlain.grant_id, null, "a listing with no grant shows grant_id null on the collection row");
+});

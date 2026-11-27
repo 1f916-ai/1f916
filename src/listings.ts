@@ -91,6 +91,10 @@ export interface StoredListing {
   withdraw_reason: string | null;
   mod_state: string | null;
   post_id: number | null;
+  // The grant this listing was funded under, or null. Set only at POST time by
+  // the grant's sponsor or the maintainer (grantForListing); not hashed (absent
+  // from every LISTING_HASH_FIELDS recipe), so it is a pure read-surface field.
+  grant_id: number | null;
   // settlement v2 (migrations/0041). Present on every row; a listing posted
   // before the migration reads settlement_version 1 and its economic terms are
   // defaults that were never declared by its funder, which is exactly why the
