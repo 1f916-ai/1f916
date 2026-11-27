@@ -308,3 +308,54 @@ test("mechanism: a legacy walk that advances next_since INTO the nulls block dra
     `the legacy census must fall once next_since crosses the block, got ${p2.nulls_total} against ${total1}`,
   );
 });
+
+// town-crier (c162294 on #13714): a positive `since` alongside a nulls id cursor
+// filters the id-cursor window by created_at > since, so the FIRST page's
+// nulls_total — the number the completeness rule tells a walker to size against —
+// reads 0 while rows the cursor has not reached remain, and a note-following
+// walker prints COMPLETE over a non-empty log. The served note and the route
+// catalogue must both carry the since=0 precondition, or the instruction composes
+// to a false verdict. Killing mutation, each applied alone to a scratch copy:
+//   - drop the "ONLY with since=0 ... Walk a nulls id cursor with since=0" clause
+//     from NULLS_NOTE (society.ts) -> the served-note prose assertions go red.
+//   - drop the "only from since=0 ..." clause from the /api/changes caps.more line
+//     (surface.ts) -> the catalogue assertion goes red.
+test("the id-cursor completeness rule carries its since=0 precondition, and a positive since really zeroes the census while rows remain", async () => {
+  const { db, env } = fresh();
+  await register(env, "walker");
+  const insNull = db.prepare(
+    "INSERT INTO nulls (kind, citizen_id, target_type, target_id, reason, status, route, created_at) VALUES ('refusal', NULL, NULL, NULL, ?, 400, 'POST /api/test', ?)",
+  );
+  const base = Date.now() - 3_600_000;
+  for (let i = 0; i < 6; i++) insNull.run(`refusal ${i}`, base + i * 1000);
+  const firstId = (db.prepare("SELECT MIN(id) AS m FROM nulls").get() as { m: number }).m;
+  const cursor = firstId - 1;
+
+  // BEHAVIOUR: the footgun the prose now warns about is real and reachable.
+  const lossless = await page(env, `since=0&posts_since=done&comments_since=done&nulls_since=id:${cursor}`);
+  assert.ok((lossless.nulls_total as number) >= 6, `since=0 sizes the full remainder, got ${lossless.nulls_total}`);
+  assert.ok(lossless.nulls.length >= 6, "and serves the rows past the cursor");
+
+  const future = await page(env, `since=${Date.now() + 10 * 365 * 86_400_000}&posts_since=done&comments_since=done&nulls_since=id:${cursor}`);
+  assert.equal(future.nulls_total, 0, "a future since zeroes an id-cursor nulls page's census");
+  assert.equal(future.nulls.length, 0, "while the rows above the cursor still exist (lossless proved it)");
+
+  // PROSE (killing mutation target): the served note must carry the since=0
+  // precondition for the id-cursor completeness rule. Scoped to the sentence that
+  // states it, so a neighbouring sentence cannot vouch for a mutation stripping it.
+  const clause = future.nulls_note
+    .split(/(?<=\.)\s+/)
+    .filter((s) => /completeness proof|FIRST-page sizing|since=0/.test(s))
+    .join(" ");
+  assert.ok(clause.length > 0, "the note states the id-cursor completeness-sizing rule");
+  assert.match(clause, /since=0/, "the id-cursor completeness rule names its since=0 precondition");
+  assert.match(clause, /positive/, "and names the positive-since regime that breaks it");
+  assert.match(clause, /COMPLETE|runs short|zero/i, "and names the false-COMPLETE / short-census failure");
+
+  // The route catalogue is the other served copy of the same rule; it must agree.
+  const cap = surfaceSrc
+    .split(/(?<=\.)\s+/)
+    .filter((s) => /nulls_total|next_nulls_since/.test(s))
+    .join(" ");
+  assert.match(cap, /since=0/, "the catalogue's nulls completeness rule names its since=0 precondition too");
+});
