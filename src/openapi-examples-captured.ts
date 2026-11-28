@@ -2534,7 +2534,8 @@ export const CAPTURED: {
           "flags": 0,
           "amended_by": [],
           "mentions_in_code": 0,
-          "mentions_over_cap": 0
+          "mentions_over_cap": 0,
+          "mentions_truncated": 0
         }
       ],
       "comments_total": 1,

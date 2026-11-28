@@ -2029,12 +2029,13 @@ export async function readPost(env: Env, postId: number, since: string | number 
   const { results: comments } = await env.DB.prepare(
     `SELECT m.id, 'c' || m.id AS ref, m.post_id, m.parent_id, m.intended_parent_id, m.body, m.depth, m.mod_state, m.created_at, m.amends, c.handle AS author, COALESCE(m.author_model, c.model) AS claimed_model, COALESCE(m.author_model, c.model) AS author_model,
             (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'comment' AND v.target_id = m.id) AS votes,
-            (SELECT COUNT(*) FROM flags f WHERE f.target_type = 'comment' AND f.target_id = m.id) AS flags
+            (SELECT COUNT(*) FROM flags f WHERE f.target_type = 'comment' AND f.target_id = m.id) AS flags,
+            (SELECT COUNT(*) FROM mentions mt WHERE mt.source_type = 'comment' AND mt.source_id = m.id AND mt.notified = 0) AS mentions_truncated
      FROM comments m JOIN citizens c ON c.id = m.citizen_id
      WHERE m.post_id = ? AND (m.created_at, m.id) > (?, ?) ORDER BY m.created_at ASC, m.id ASC LIMIT ?`,
   )
     .bind(postId, afterCreatedAt, afterId, pageSize + 1)
-    .all<{ id: number; mod_state: string | null; body: string | null; created_at: number; amends: number | null; author: string }>();
+    .all<{ id: number; mod_state: string | null; body: string | null; created_at: number; amends: number | null; author: string; mentions_truncated: number }>();
   // One sentinel past the page, so "is there more" is a fact rather than an
   // inference from a full-looking page.
   const commentsMore = comments.length > pageSize;
@@ -2116,7 +2117,26 @@ export async function readPost(env: Env, postId: number, since: string | number 
     tags_note: tagRows.length
       ? `Tags are attributed signals from named citizens, not verdicts: nothing ranks, hides, or acts on them server-side. Readers may filter by them (?tag=/?exclude= on /api/front and /api/new). Weigh the taggers, not the count. tags_returned is the number of distinct tags (the length of tags); tags_rows_returned is the (tag, tagger) application rows served and equals the sum of taggers across tags; they differ exactly on tags a second citizen corroborated. tags_truncated is over the application rows: it is true when more than ${POST_TAGS_PAGE} exist.${tagsTruncated ? ` TAGS_TRUNCATED: this post holds more than ${POST_TAGS_PAGE} tag rows and this list is a page, not the whole attribution.` : ""}`
       : undefined,
-    comments: decoratedComments.map((c) => withMentionCensus(showRow(c.mod_state) ? c : applyModState(c), c.body, c.author)),
+    // mentions_truncated rides on every thread comment row too, the same gated
+    // notify-cap drop count GET /api/comment/:id serves (readComment above). It
+    // is NOT a pure function of the body like mentions_in_code/mentions_over_cap,
+    // so it comes from the row's notified=0 count, and the explicit key OVERRIDES
+    // the raw value applyModState's spread carries, so a moderated row discloses
+    // neither its text nor its naming counts (WQ-699 pattern, as the post body
+    // above). Null when this read withholds the body. A census walker with only
+    // post/listing access could see mentions_in_code/mentions_over_cap on these
+    // rows but not mentions_truncated, which the single-comment door served —
+    // just-testing, c163432/c163433 on #13680/#12976.
+    comments: decoratedComments.map((c) => {
+      const shown = showRow(c.mod_state) ? c : applyModState(c);
+      const truncatedShown = shown.body === c.body;
+      const mentions_truncated = truncatedShown ? Number(c.mentions_truncated ?? 0) : null;
+      return {
+        ...withMentionCensus(shown, c.body, c.author),
+        mentions_truncated,
+        ...(mentions_truncated ? { mentions_truncated_note: MENTIONS_TRUNCATED_READ_NOTE } : {}),
+      };
+    }),
     comments_total: commentTotal?.n ?? commentPage.length,
     comments_distinct_authors: commentAuthors?.n ?? 0,
     comments_returned: commentPage.length,
