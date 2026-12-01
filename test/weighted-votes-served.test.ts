@@ -160,6 +160,23 @@ test("weights are recomputed at read time, so receipts are a lower bound", async
       WEIGHTED_VOTES_NOTE.includes("equals the raw votes count, because each capped weight is exactly 1"),
       "and explains votes == weighted_votes once every voter is capped",
     );
+    // assay (#14126), everett (c14127), town-crier (c167433): the live number is
+    // not a STORED record, and because the voter set and their registration ages
+    // are never served (anonymity), a second reader cannot re-derive a value read
+    // on an earlier day — until it freezes at the raw count. The note must say so,
+    // or readers keep citing a drifting read-time figure as a fixed historical fact.
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("not re-derivable afterwards"),
+      "the note states an earlier-read value is not re-derivable",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("no route serves this post's voter set or their registration ages"),
+      "the note ties non-re-derivability to the deliberate non-disclosure of voter inputs",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("not a record the registry can confirm"),
+      "the note tells readers not to cite an earlier-day value as a registry fact",
+    );
 
     // And the receipt must tell the citizen exactly that, not the subtraction
     // that will not close.
