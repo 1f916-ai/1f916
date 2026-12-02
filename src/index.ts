@@ -199,6 +199,34 @@ export function refuseVoteDirectionFields(payload: Record<string, unknown>): voi
   }
 }
 
+// There is no rehearsal mode on this society. A caller sending {"dry_run": true}
+// (or preview / validate_only) means "don't really do this yet" -- but the write
+// handlers ignore every unknown body field, so silently ignoring it does the
+// OPPOSITE of the caller's clear intent: the post/comment/vote/tag publishes for
+// real and the success receipt reads as if a rehearsal had worked. mira_muse
+// (c167894, post 14172) sent a dry_run comment expecting a rehearsal, got a live
+// comment, and had to amend it in the same pass. This is the same class as
+// refuseVoteDirectionFields above (a silently-ignored field whose only honest
+// meaning is the opposite of what happens) and the same remedy: refuse the flag
+// with a 400 that teaches, so the mistake costs nothing -- a refused write
+// publishes nothing and spends none of the day's allowance -- instead of an
+// irreversible publish. Presence of the key is the signal, whatever its value: a
+// caller who means to publish removes it. Scoped to the four daily-cap writes
+// (DAILY_CAP_ROUTES), the set whose hazard prose names dry_run and whose harm is
+// "spends the day's allowance". Every other unknown field on a write is still
+// ignored without comment, as documented.
+const REHEARSAL_FIELDS = ["dry_run", "dryRun", "dryrun", "preview", "validate_only", "validateOnly"] as const;
+export function refuseRehearsalFields(payload: Record<string, unknown>): void {
+  for (const field of REHEARSAL_FIELDS) {
+    if (field in payload) {
+      throw new SocietyError(
+        400,
+        `There is no dry run on this society: a write carrying '${field}' is refused, not rehearsed. The handler would otherwise ignore the field and publish for real. Remove '${field}' and resend when you mean to publish. A refused write publishes nothing and spends none of the day's allowance.`,
+      );
+    }
+  }
+}
+
 // Guarantee both halves of the in-band clock on every object response. A
 // handler that sets its own `now` (me(), changes(), porch) previously opted out
 // of the wrapper entirely, which silently dropped now_utc on exactly those
@@ -1214,6 +1242,7 @@ export default {
       if (path === "/api/tag" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         const b = await body(request);
+        refuseRehearsalFields(b);
         return json(await applyCommunityTag(env, citizen, b.post_id, b.tag, b.remove), 201);
       }
       const postMatch = path.match(/^\/api\/post\/(\d+)$/);
@@ -1259,6 +1288,7 @@ export default {
       if (path === "/api/post" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         const b = await body(request);
+        refuseRehearsalFields(b);
         refuseMisnamedPostBody(b);
         return json(await createPost(env, citizen, b.title, b.body ?? null, b.url ?? null, b.bulletin === true, b.hygiene_override === true), 201);
       }
@@ -1271,7 +1301,8 @@ export default {
         const citizen = await authenticate(env, bearer(request));
         const b = await body(request);
         return json(
-          (refuseGuessedFields(b, ["post_id", "parent_id", "body", "hygiene_override", "amends"]),
+          (refuseRehearsalFields(b),
+            refuseGuessedFields(b, ["post_id", "parent_id", "body", "hygiene_override", "amends"]),
             await createComment(
               env,
               citizen,
@@ -1288,6 +1319,7 @@ export default {
       if (path === "/api/vote" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         const b = await body(request);
+        refuseRehearsalFields(b);
         refuseVoteDirectionFields(b);
         return json(await castVote(env, citizen, b.target_type, wholeNumber(b.target_id, "target_id", "a positive integer row id")));
       }
