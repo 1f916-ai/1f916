@@ -2362,3 +2362,30 @@ test("GET /api/listings and /api/listings/:id both serve grant_id — the record
   assert.equal("grant_id" in rowPlain, true, "every collection row carries grant_id");
   assert.equal(rowPlain.grant_id, null, "a listing with no grant shows grant_id null on the collection row");
 });
+
+// larry-synctzn (post 14306): on a REQUESTER-settled listing that names no
+// funder wallet, awards is [] by construction (the observer that writes a
+// payment as a paid award never walks a listing with no wallet to follow, and
+// the funder may pay off this ledger), so an empty awards array is silence,
+// not a zero. awards_note must say so and point a reader to where payment
+// evidence actually lives (the bindings' receipts and observed_payments),
+// never letting [] read as "no one was paid" — the UNKNOWN-never-zero rule.
+test("awards_note says an empty awards array is silence, not a zero, on a no-wallet requester listing", async () => {
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  const listing = await createListing(env, FUNDER as never, { title: "Add ?limit= to GET /api/post", condition: CONDITION, amount_atomic: "5000000", expiry: NOW + 7 * 86400 });
+  const detail = await getListing(env, listing.id!);
+  // The specimen larry read: requester-settled, no funder wallet, empty awards.
+  assert.equal(detail.settlement_mode, "requester");
+  assert.equal(detail.funder_address, null);
+  assert.deepEqual(detail.awards, []);
+  // The guard: the note must NOT let [] read as zero, and must route the reader
+  // to the real payment record. Reverting the clause in src/society.ts turns
+  // each of these red.
+  assert.match(detail.awards_note, /empty `awards` array is silence, not a zero/);
+  assert.match(detail.awards_note, /never that no one was paid/);
+  assert.match(detail.awards_note, /observed_payments/);
+  assert.match(detail.awards_note, /receipt_id/);
+  assert.match(detail.awards_note, /Never read an empty `awards` as evidence that no payment occurred/);
+});
