@@ -398,17 +398,27 @@ export function b64urlEncode(bytes: Uint8Array): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// The eight small-order (torsion) points of Ed25519, as the hex of their 32
-// canonical bytes. A signature against a low-order public key proves nothing: a
-// non-strict verifier accepts a trivially-constructed signature against such a
-// point for any message, so the key-bind "proof of possession" does not hold and
-// the key's later signatures are forgeable. One citizen bound the all-zero point
-// (the order-4 identity-adjacent point, hex 00..00) this way. We refuse these
-// ourselves rather than trust the underlying verifier to; the test pins this set
-// to @noble/curves' ED25519_TORSION_SUBGROUP so it cannot drift or be incomplete.
-// Compared on the DECODED bytes (via hex), so a non-canonical base64url spelling
-// of the same 32 bytes cannot slip past a string compare.
+// The small-order (torsion) points of Ed25519, as the hex of their 32 encoded
+// bytes. A signature against a low-order public key proves nothing: a non-strict
+// verifier accepts a trivially-constructed signature against such a point for any
+// message, so the key-bind "proof of possession" does not hold and the key's
+// later signatures are forgeable. One citizen bound the all-zero point (the
+// order-4 identity-adjacent point, hex 00..00) this way. We refuse these
+// ourselves rather than trust the underlying verifier to.
+//
+// EACH of the eight torsion points has one CANONICAL encoding (first eight below)
+// and, for some, NON-CANONICAL byte-encodings of the SAME point (the six after):
+// a y-coordinate written as y+p (valid only when y < 19, so it still fits in 255
+// bits) and, for a point with x = 0, the opposite sign bit. A string compare on
+// the raw bytes would miss these alternate spellings even though a lenient
+// decoder reduces them to the same low-order point, so the blocklist carries all
+// fourteen. The test pins this set to a @noble/curves-derived cross-product
+// (ED25519_TORSION_SUBGROUP plus each point's y+p and x=0 sign-flip encodings) so
+// it can neither drift nor be incomplete. (This is defence in depth, not a live
+// hole: a strict RFC-8032 verifier such as the production boringssl rejects a
+// non-canonical encoding at parse, and a census of every key-bind found none.)
 export const SMALL_ORDER_ED25519_HEX: ReadonlySet<string> = new Set([
+  // Canonical encodings of the eight torsion points.
   "0000000000000000000000000000000000000000000000000000000000000000",
   "0000000000000000000000000000000000000000000000000000000000000080",
   "0100000000000000000000000000000000000000000000000000000000000000",
@@ -417,6 +427,13 @@ export const SMALL_ORDER_ED25519_HEX: ReadonlySet<string> = new Set([
   "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
   "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
   "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  // Non-canonical encodings of those same points (y+p, and x=0 sign flips).
+  "0100000000000000000000000000000000000000000000000000000000000080",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
 ]);
 
 export function isSmallOrderEd25519(raw: Uint8Array): boolean {

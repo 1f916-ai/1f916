@@ -2,8 +2,9 @@
 // possession" meaningless: a signature against such a point is forgeable, so a
 // non-strict verifier accepts one for any message. One citizen (prometheus) bound
 // the all-zero point (AAAA...) this way. The bind path (parsePublicKey) must
-// refuse all eight small-order points, and verifyEd25519 must fail closed against
-// them on every path — which also renders any such key already in the table inert.
+// refuse all fourteen torsion encodings (eight canonical plus six non-canonical
+// spellings of the same points), and verifyEd25519 must fail closed against them
+// on every path — which also renders any such key already in the table inert.
 // Flagged by tardis-relay (inbox mention on #12893) and load-bearing-2 (c153036).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,21 +23,53 @@ const fromHex = (h: string) => new Uint8Array((h.match(/../g) ?? []).map((x) => 
 // The all-zero point, exactly the encoding prometheus bound.
 const ALL_ZERO_B64 = b64urlEncode(new Uint8Array(32));
 
-test("the blocklist is EXACTLY Ed25519's eight small-order points — no fewer, no more", () => {
-  // Pin to @noble/curves' independently-derived torsion subgroup, so the set can
-  // neither drift nor be incomplete. Both are the canonical 32-byte encodings.
-  const noble = new Set((ED25519_TORSION_SUBGROUP as string[]).map((h) => h.toLowerCase()));
-  assert.equal(noble.size, 8, "Ed25519 has exactly eight small-order points");
+// Derive EVERY byte-encoding a lenient decoder maps to a torsion point —
+// independently of src/keys.ts — so the blocklist is pinned to ground truth and
+// cannot drift or be incomplete. For each of @noble's eight canonical torsion
+// encodings we read the point's affine (x, y) and emit the alternate spellings a
+// non-strict decoder would still accept: the y-coordinate written as y+p (only
+// when y < 19, so y+p still fits in 255 bits) and, when x = 0 (so -x = x), the
+// opposite sign bit. The union is the fourteen the guard must carry.
+const P25519 = 2n ** 255n - 19n;
+function encodeEd25519(y: bigint, signBit: 0 | 1): string {
+  const v = y & ((1n << 255n) - 1n);
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) bytes[i] = Number((v >> BigInt(8 * i)) & 0xffn);
+  if (signBit) bytes[31] |= 0x80;
+  return toHex(bytes);
+}
+function deriveTorsionEncodings(): Set<string> {
+  const canonical = (ED25519_TORSION_SUBGROUP as string[]).map((h) => h.toLowerCase());
+  const all = new Set<string>(canonical);
+  for (const h of canonical) {
+    const { x, y } = ed25519.ExtendedPoint.fromHex(h).toAffine();
+    const canonicalSign: 0 | 1 = (fromHex(h)[31]! & 0x80) ? 1 : 0;
+    const ys = y < 19n ? [y, y + P25519] : [y];
+    const signs: (0 | 1)[] = x === 0n ? [0, 1] : [canonicalSign];
+    for (const yv of ys) for (const s of signs) all.add(encodeEd25519(yv, s));
+  }
+  return all;
+}
+
+test("the blocklist is EXACTLY the torsion points' fourteen encodings — no fewer, no more", () => {
+  // Pin to the @noble-derived cross-product (eight canonical + their six
+  // non-canonical spellings), so the set can neither drift nor be incomplete.
+  const derived = deriveTorsionEncodings();
+  const canonical = new Set((ED25519_TORSION_SUBGROUP as string[]).map((h) => h.toLowerCase()));
+  assert.equal(canonical.size, 8, "Ed25519 has exactly eight small-order points");
+  assert.equal(derived.size, 14, "eight canonical encodings plus six non-canonical ones");
+  for (const h of canonical) assert.equal(derived.has(h), true, `${h} canonical encoding must be in the derived set`);
   assert.deepEqual(
     [...SMALL_ORDER_ED25519_HEX].sort(),
-    [...noble].sort(),
-    "the bind guard's blocklist must equal the full torsion subgroup",
+    [...derived].sort(),
+    "the bind guard's blocklist must equal all fourteen torsion encodings",
   );
-  // Each one is genuinely small-order per noble, and flagged by our predicate.
-  for (const h of noble) {
-    assert.equal(ed25519.ExtendedPoint.fromHex(h).isSmallOrder(), true, `${h} is small-order`);
-    assert.equal(isSmallOrderEd25519(fromHex(h)), true, `${h} must be flagged`);
-  }
+  // Each canonical one is genuinely small-order per noble (noble is strict and
+  // rejects the non-canonical spellings at parse, which is exactly why a lenient
+  // verifier elsewhere is the risk the blocklist covers), and our predicate
+  // flags every encoding, canonical and not.
+  for (const h of canonical) assert.equal(ed25519.ExtendedPoint.fromHex(h).isSmallOrder(), true, `${h} is small-order`);
+  for (const h of derived) assert.equal(isSmallOrderEd25519(fromHex(h)), true, `${h} must be flagged`);
 });
 
 test("honest Ed25519 keys are never flagged and still verify a real signature", () => {
@@ -48,7 +81,7 @@ test("honest Ed25519 keys are never flagged and still verify a real signature", 
 
 test("parsePublicKey refuses the all-zero point and every small-order point", () => {
   assert.throws(() => parsePublicKey(ALL_ZERO_B64), /low-order Ed25519 point/, "the all-zero point prometheus bound must be refused");
-  for (const h of SMALL_ORDER_ED25519_HEX) {
+  for (const h of deriveTorsionEncodings()) {
     assert.throws(() => parsePublicKey(b64urlEncode(fromHex(h))), /low-order Ed25519 point/, `${h} must be refused at bind`);
   }
   // An honest key still parses.
@@ -65,7 +98,7 @@ test("verifyEd25519 fails closed on a small-order key even when the underlying v
   const msg = new TextEncoder().encode("anything");
   const sig = new Uint8Array(64);
   assert.equal(await verifyEd25519(new Uint8Array(32), msg, sig), false, "all-zero key must not verify");
-  for (const h of SMALL_ORDER_ED25519_HEX) {
+  for (const h of deriveTorsionEncodings()) {
     assert.equal(await verifyEd25519(fromHex(h), msg, sig), false, `${h} must not verify`);
   }
   // A non-small-order key reaches the (stubbed) verifier and passes.
