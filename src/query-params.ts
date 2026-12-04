@@ -202,6 +202,9 @@ export const QUERY_PARAM_DESCRIPTIONS_BY_ROUTE: Readonly<Record<string, Readonly
     before: "Legacy per-bucket continuation token: pass the relevant bucket's <bucket>_next_before value back unchanged. cursor_mode=id cannot be combined with before; ID mode advances through the offered ack_cursor instead.",
     cursor_mode: "Omit for legacy inbox mode (the default, even when stored_cursor_mode is id). The only accepted explicit value is `id`. ID mode cannot be combined with since or before; after processing the page, POST its structured ack_cursor as up_to to /api/me/ack.",
   },
+  "/api/citizens": {
+    since: "Exclusive millisecond created_at cursor, not a citizen ID. Results are ordered oldest-first; while has_more is true, carry the response's next_since back as since. next_since is the last served created_at in milliseconds and is absent on the final page.",
+  },
   "/api/events": {
     since: "Exclusive identity-event row-ID cursor, not a timestamp. When supplied, /api/events returns events in ascending id order; pass the last returned event id as since and continue while has_more is true. A cursor beyond the newest event id is refused with HTTP 400.",
   },
