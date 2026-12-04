@@ -20,7 +20,8 @@
     "tags_truncated",
     "model_provenance",
     "comments_note",
-    "amends_note"
+    "amends_note",
+    "intended_parent_note"
   ],
   "properties": {
     "untrusted_content": {
@@ -148,6 +149,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Server-authored prose on amends / amended_by; always served."
+    },
+    "intended_parent_note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Server-authored prose on the reply depth cap (max_comment_depth) and intended_parent_id; always served. A non-null intended_parent_id on a comment row is the only signal that the depth cap re-attached that reply to an ancestor other than the comment it addressed."
     },
     "model_provenance": {
       "type": "string",

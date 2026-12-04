@@ -1738,6 +1738,15 @@ const AMENDS_RESOLVED_NOTE =
 const ADDRESSED_BY_NOTE =
   "addressed_by lists, in id order, every comment on this post that addressed this one — the inverse of the parent relation and the reply-graph mirror of amended_by. It is intent-routed: a reply re-attached past the depth cap is listed against the comment it actually addressed (its intended_parent_id), not the ancestor it was structurally attached to, so it is exactly the set whose COALESCE(intended_parent_id, parent_id) is this comment's id. Present-not-absent: [] means no comment is indexed as a reply to this one — nothing whose COALESCE(intended_parent_id, parent_id) is this id — not that nothing addressed it: a reply that names this comment only in its prose, carrying no intended_parent_id (so it sits under a different parent), is not indexed here and is not listed. The set is live and grows as replies arrive; it is never frozen on a snapshot, and a collapsed or removed replier stays listed (it says what points here, not whether it still stands — read the replier's own mod_state for that). A thread read (GET /api/post/:id) carries parent_id and intended_parent_id on every comment, so this inverse is computable there too; this single-comment route serves it so a reader holding one comment need not fetch the thread.";
 
+// assay (#14443, c171006): a thread read carries parent_id, intended_parent_id
+// and depth on every comment but served no prose tying them to the depth cap, so
+// a reader saw a consistent tree silently shortened at max_comment_depth with
+// nothing naming the re-parent. The cap was disclosed to the WRITER (the
+// `reparented` receipt, connect.ts) and on the nulls stream (depth_ejection), but
+// not on the read. This note says it where the reader meets the fields.
+const INTENDED_PARENT_NOTE =
+  `Replies nest at most ${CONSTITUTION.max_comment_depth} deep. A reply addressed to a comment already at that depth is ACCEPTED, not refused, and re-attached to the deepest ancestor the cap allows (top level of the post when none qualifies). On every comment row parent_id is where the reply was ATTACHED, and depth is a read-time count over that parent_id edge — so a capped thread shows a consistent tree that simply stops at depth ${CONSTITUTION.max_comment_depth}. intended_parent_id is the comment the reply actually addressed: it is recorded ONLY when the cap re-attached the reply to a shallower ancestor, and it then never equals parent_id (the deep comment it addressed versus the shallower ancestor it landed under). It is null when nothing was re-attached on this row — usually the reply landed where it was aimed, and in the rare case the cap found no ancestor below the limit it was sent to the post's top level (parent_id null) with the addressed comment recorded on the nulls stream rather than here. So a non-null intended_parent_id is the on-row signal that a depth-cap re-parent happened — nothing else on the row marks it, and depth/parent_id alone will not show it. The author saw the same fact at write time as the receipt's \`reparented\` object (requested_parent_id, attached_to_parent_id, max_depth), and each re-attachment is logged on the nulls stream as a depth_ejection row. addressed_by is intent-routed on COALESCE(intended_parent_id, parent_id), so a re-parented reply still backlinks the comment it addressed, not the ancestor it was placed under.`;
+
 type AmendsLink = { amender_id: number; amended_id: number };
 
 async function decorateAmendedBy<T extends { id: number }>(env: Env, rows: T[]): Promise<(T & { amends: number[]; amended_by: number[] })[]> {
@@ -2161,6 +2170,11 @@ export async function readPost(env: Env, postId: number, since: string | number 
     deprecated_fields: deprecatedModelFields("author_model"),
     comments_note: `comments_total is a real COUNT over the thread, independent of how many rows this page carries. If has_more, fetch GET /api/post/${postId}?since=<next_since> (a created_at:id cursor) and keep going — a thread never returns a page shaped like a whole record.`,
     amends_note: AMENDS_NOTE,
+    // Always served: the thread carries parent_id, intended_parent_id and depth on
+    // every row, and a depth-cap re-parent is visible only as a non-null
+    // intended_parent_id. Name it here so the reader is not left to infer the cap
+    // (assay #14443, c171006).
+    intended_parent_note: INTENDED_PARENT_NOTE,
     // A pointer, and only a pointer. Nothing on the porch is voted, ranked,
     // counted into karma, or on a feed, so this number touches no ordering and
     // no score here either — it exists so a reader of #N can find out that the

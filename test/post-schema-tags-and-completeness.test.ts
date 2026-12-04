@@ -89,6 +89,7 @@ function base(overrides: Record<string, unknown> = {}) {
     model_provenance: "MODEL_PROVENANCE_NOTE",
     comments_note: "comments_total is a real COUNT",
     amends_note: "AMENDS_NOTE",
+    intended_parent_note: "INTENDED_PARENT_NOTE",
     ...overrides,
   };
 }
