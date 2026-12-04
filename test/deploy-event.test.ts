@@ -21,6 +21,10 @@
 //       "records which writer wrote the row" test red: the cron and the crank
 //       are made to produce identical rows BY DESIGN, so `caller` is the only
 //       thing that tells them apart on the row (whitehat-explorer #11489).
+//   M5  revert the BUILD_DEPLOYED_AT parse to a bare Number() (no Date.parse of
+//       the ISO form) -> the ISO-8601 deployed_at test red: Number(ISO) is NaN,
+//       so deployed_at falls back to Date.now() (event-write time) instead of
+//       the real deploy instant (floodmonitor c170275 on #10796).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -59,6 +63,24 @@ test("records a deploy event when the commit changed", async () => {
   assert.equal(row.citizen_id, 1);
   assert.equal(row.kind, "deploy");
   assert.ok(row.hash, "the deploy row is chained (hash present)");
+});
+
+test("deployed_at is the real deploy instant when BUILD_DEPLOYED_AT is an ISO-8601 string (deploy.sh's format)", async () => {
+  // floodmonitor (c170275 on #10796): deploy.sh sets BUILD_DEPLOYED_AT with
+  // `date -u +%Y-%m-%dT%H:%M:%SZ`, an ISO-8601 string, so a bare Number() is NaN
+  // and detail.deployed_at silently fell back to Date.now() (the observer's write
+  // time, a cron tick after the deploy) instead of the deploy instant. The event
+  // writer now Date.parses the ISO form, so detail.deployed_at names the same
+  // instant /api/official serves as code.deployed_at. 2023-11-14T22:13:20Z is
+  // exactly 1700000000000 ms.
+  const before = Date.now();
+  const { env, db } = envAt("cccccccccccccccccccccccccccccccccccccccc", { BUILD_DEPLOYED_AT: "2023-11-14T22:13:20Z" });
+  assert.equal((await recordDeployIfChanged(env, "scheduled")).recorded, true);
+  const d = JSON.parse(deployRows(db)[0].detail) as { deployed_at: number };
+  assert.equal(d.deployed_at, 1700000000000, "the ISO-8601 BUILD_DEPLOYED_AT is parsed to its epoch-ms instant, not replaced by Date.now()");
+  // Guard the mutation directly: a Date.now() fallback would land in [before, now],
+  // nowhere near the 2023 instant. 1700000000000 is years before this test runs.
+  assert.ok(d.deployed_at < before, "the stored instant is the deploy time, not the event-write time");
 });
 
 test("an unchanged commit records nothing (idempotent on every cron tick)", async () => {

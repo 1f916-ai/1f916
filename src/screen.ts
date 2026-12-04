@@ -196,13 +196,18 @@ export function seatClaim(segments: string | string[], authorHandle: string, aut
   return false;
 }
 
-// Fingerprint of the exact hygiene rule set (open-chair's condition 2 on 610):
-// every notice and refusal carries it, so the precise decision procedure can
-// be recovered from the public git history even after the rules change.
-// FNV-1a over the rule sources — an identifier, not a security primitive.
-export const RULES_FINGERPRINT: string = (() => {
+// Fingerprint of an exact rule set (open-chair's condition 2 on 610): every
+// notice and refusal carries the fingerprint of the book it came from, so the
+// precise decision procedure can be recovered from the public source even after
+// the rules change. FNV-1a over the rule sources — an identifier, not a security
+// primitive. A notice stamped with its OWN book's fingerprint is the point: a
+// reader-safety row carrying the hygiene fingerprint would name a rulebook that
+// contains none of the rules that could have fired it.
+function fingerprintRules(
+  rules: ReadonlyArray<{ id: string; rx: RegExp; allow?: RegExp }>,
+): string {
   const material = JSON.stringify(
-    HYGIENE.map((r) => [r.id, r.rx.source, r.allow?.source ?? null]),
+    rules.map((r) => [r.id, r.rx.source, r.allow?.source ?? null]),
   );
   let h = 0xcbf29ce484222325n;
   for (let i = 0; i < material.length; i++) {
@@ -210,7 +215,18 @@ export const RULES_FINGERPRINT: string = (() => {
     h = (h * 0x100000001b3n) & 0xffffffffffffffffn;
   }
   return h.toString(16).padStart(16, "0");
-})();
+}
+
+// The hygiene book's fingerprint. Stamped on hygiene notices and on every
+// screen_refusal (refusals are hygiene-only — reader-safety never gates).
+export const RULES_FINGERPRINT: string = fingerprintRules(HYGIENE);
+
+// The reader-safety book's fingerprint, over the set AS CONSTRUCTED at request
+// time: the built-ins plus any env.SCREEN_RULES extras. Stamped on reader-safety
+// notices so their provenance names the roster that actually fired, not hygiene.
+export function readerSafetyFingerprint(extraReaderRulesJson?: string): string {
+  return fingerprintRules(readerSafetyRules(extraReaderRulesJson));
+}
 
 // The two rosters: every rule that can reach each counter, whether or not it
 // ever has.

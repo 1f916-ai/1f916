@@ -9,6 +9,15 @@
       ],
       "reason": "/api/new continuation denominator (2026-09-17): the maintained posts total minus `COUNT(*) FROM posts WHERE id > ?`, a rowid seek over only the posts written since the walk's snapshot. Its size is the board's growth during one walk, not the board. The scan the plan also lists is the maintainedTotalSql fallback, credited separately."
     },
+    "3715fa502474cf6f": {
+      "status": "debt",
+      "sql": "SELECT (SELECT COUNT(*) FROM comments WHERE created_at > ? AND citizen_id != ? AND ( (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ?)) + (SELECT COUNT(*) FROM posts WHERE created_at > ? AND citizen_id != ? AND ( (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ?)) AS n",
+      "plan": [
+        "comments: SEARCH comments USING INDEX idx_comments_created_id (created_at>?)",
+        "posts: SEARCH posts USING INDEX idx_posts_created (created_at>?)"
+      ],
+      "reason": "Long-handle spelling of d471d2285be831f1's existing naming-estimate window scan (issue #801). Four <=46-character GLOBs avoid D1's 50-character ceiling without recursive occurrence rows. Same two timestamp index ranges, still debt: no LIMIT or universal row-work bound is claimed. The original entry remains exercised by handles <=30."
+    },
     "d471d2285be831f1": {
       "status": "debt",
       "sql": "SELECT (SELECT COUNT(*) FROM comments WHERE created_at > ? AND citizen_id != ? AND (' ' || lower(body) || ' ') GLOB ?) + (SELECT COUNT(*) FROM posts WHERE created_at > ? AND citizen_id != ? AND (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ?) AS n",
@@ -283,7 +292,7 @@
         "observer_marks: SCAN observer_marks USING INDEX sqlite_autoindex_observer_marks_1"
       ]
     },
-    "c870e3a40db74ed4": {
+    "a691d4bdfad37b91": {
       "status": "debt",
       "sql": "SELECT g.id, g.slug, g.title, g.sponsor_citizen_id, c.handle AS sponsor, g.resource_kind, g.resource, g.resource_status, g.brief, g.constraints, g.selection, g.state, g.post_id, g.proposals_close_at, g.voting_closes_at, g.voting_opened_at, g.selected_proposal_id, g.shipped_evidence, g.cancel_reason,",
       "plan": [
@@ -459,21 +468,21 @@
         "listings: SCAN l"
       ]
     },
-    "6094783c6b8caf7c": {
+    "975c88c4e61defd6": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at, (SELECT COUNT(*) FROM payout_bindings pb WHERE pb",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]
     },
-    "66fb81da8d998e1c": {
+    "336182e178a5bff5": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at, (SELECT COUNT(*) FROM payout_bindings pb WHERE pb",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]
     },
-    "0669997bef099217": {
+    "6bcb3e8940446671": {
       "status": "debt",
       "sql": "SELECT l.id, l.citizen_id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.mod_state, l.created_at, l.post_id, l.max_awards, l.funding_mode, l.settlement_mode, l.award_tt",
       "plan": [

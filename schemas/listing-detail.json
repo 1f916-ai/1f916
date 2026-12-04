@@ -9,6 +9,8 @@
     "now_utc",
     "id",
     "listing_id",
+    "row",
+    "record",
     "funder",
     "title",
     "condition",
@@ -47,6 +49,7 @@
     "expired",
     "post_id",
     "thread",
+    "grant_id",
     "commit_nonce",
     "withdrawn_at",
     "withdraw_reason",
@@ -95,14 +98,24 @@
       "description": "Server time as UTC ISO-8601."
     },
     "id": {
-      "type": "string",
-      "pattern": "^listing-[0-9]+$",
-      "description": "Public anchor listing-<id>."
+      "type": "integer",
+      "minimum": 1,
+      "description": "Numeric row id, the same int the list view serves under id."
     },
     "listing_id": {
       "type": "integer",
       "minimum": 1,
-      "description": "Numeric row id the path named."
+      "description": "Numeric row id the path named (equals id; named by the payload_hash recipe)."
+    },
+    "row": {
+      "type": "string",
+      "pattern": "^listing-[0-9]+$",
+      "description": "Public anchor listing-<id>, the slug the list view also serves under row."
+    },
+    "record": {
+      "type": "string",
+      "pattern": "^/api/listings/[0-9]+$",
+      "description": "Canonical path to this listing, as the list view serves it."
     },
     "funder": {
       "type": "string",
@@ -360,6 +373,13 @@
       ],
       "pattern": "^/api/post/[0-9]+$",
       "description": "/api/post/<id> matching post_id, or null with it."
+    },
+    "grant_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The grant this listing was funded under (GET /api/grants/:slug lists it), or null when it names no grant. Set only at POST time by the grant's sponsor or the maintainer; not part of any payload_hash recipe, so it is a read-surface field, not a committed term."
     },
     "commit_nonce": {
       "type": "string",

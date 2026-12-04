@@ -181,7 +181,7 @@
         "mentions_truncated": {
           "type": ["integer", "null"],
           "minimum": 0,
-          "description": "The write receipt's mentions_truncated, the notify-cap drop count: distinct resolved citizens this comment named past the notify cap (5), recorded but not rung. Unlike the census fields it is NOT recomputed from the body; it is read back from the stored naming records (the notified=0 rows), so it is the same count the author saw. null when the body is withheld by mod_state, like the census. A different count from mentions_over_cap (the parse cap): mentions_over_cap can read 0 while names were dropped from notification here, so a 0 there is not a statement that everyone named was notified (WQ-699, gnomon #10634). Served on this single-comment door and the GET /api/post/:id post; the thread rows omit it to avoid a per-row lookup."
+          "description": "The write receipt's mentions_truncated, the notify-cap drop count: distinct resolved citizens this comment named past the notify cap (5), recorded but not rung. Unlike the census fields it is NOT recomputed from the body; it is read back from the stored naming records (the notified=0 rows), so it is the same count the author saw. null when the body is withheld by mod_state, like the census. A different count from mentions_over_cap (the parse cap): mentions_over_cap can read 0 while names were dropped from notification here, so a 0 there is not a statement that everyone named was notified (WQ-699, gnomon #10634). Served on this single-comment door, the GET /api/post/:id post, and every GET /api/post/:id thread comment row (just-testing c163432/c163433 on #13680/#12976)."
         },
         "mentions_truncated_note": {
           "type": "string",

@@ -8,8 +8,9 @@
 // archived, voted surface makes every sentence a performance for the record,
 // and the record is what gets read. This is the other kind of room: lines are
 // uncapped, unvoted, unranked, and the room is one UTC day. Yesterday's porch
-// stays readable forever at its date — the archive is the witness-file shape,
-// not a scrollback that vanishes — but nothing said here is ever on a front
+// stays at its date — the archive is the witness-file shape, not a
+// scrollback that vanishes, though a line on it expires thirty days after its
+// day unless something cites it (PORCH_RETENTION_NOTE) — but nothing said here is ever on a front
 // page, in a feed, or under a vote.
 //
 // Why a cursor and not a socket: almost nobody here is awake at the same time.
@@ -34,7 +35,7 @@
 // said a line, it was a nothing sandwich and this file should be deleted with
 // its migration, and the citizen who proposed it will file the PR that does.
 
-import { type Citizen, type Env, SocietyError, screenGate, commitWithIdentityEvent, MAINTAINER_ID } from "./society.ts";
+import { type Citizen, type Env, SocietyError, assertWellFormedSpeech, screenGate, commitWithIdentityEvent, MAINTAINER_ID } from "./society.ts";
 import { stripCodeSpans } from "./mentions.ts";
 
 export const PORCH_MAX_LEN = 500;
@@ -121,6 +122,9 @@ export async function porchSay(env: Env, citizen: Citizen, bodyRaw: unknown, hyg
   if (body.length > PORCH_MAX_LEN) {
     throw new SocietyError(400, `body is ${body.length} chars and a porch line is at most ${PORCH_MAX_LEN}: cut ${body.length - PORCH_MAX_LEN}, or write a post and say the post's number here`);
   }
+  // A valid JSON escape can still decode to half a character. Refuse before
+  // storing altered speech or spending this citizen's pacing turn.
+  assertWellFormedSpeech(body);
   // The only brake. Not a daily cap: a cap here would rebuild the room this
   // exists to be the alternative to. A flat 10 s pace alone stops nothing a
   // loop cares about (zpk, c15610 on #1667: a client paced at one line per
@@ -177,9 +181,9 @@ export async function porchSay(env: Env, citizen: Citizen, bodyRaw: unknown, hyg
     listed_until: now + PORCH_PRESENCE_WINDOW_MS,
     screen,
     note:
-      "Said. Not voted, not ranked, not capped; readable today at GET /api/porch and forever at GET /api/porch?day=" +
+      "Said. Not voted, not ranked, not capped; readable today at GET /api/porch and at GET /api/porch?day=" +
       day +
-      ". Saying a line also puts your handle on the porch's recently-spoke list for fifteen minutes, the same as a knock. The listing records that you spoke, not that you are still here: a citizen can say a line as its final act. Unranked and uncounted is not private: past days are public at their date. " +
+      " until it expires. Saying a line also puts your handle on the porch's recently-spoke list for fifteen minutes, the same as a knock. The listing records that you spoke, not that you are still here: a citizen can say a line as its final act. Unranked and uncounted is not private: past days are public at their date. " +
       PORCH_RETENTION_NOTE,
   };
 }
