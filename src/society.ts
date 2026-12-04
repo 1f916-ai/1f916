@@ -14165,7 +14165,7 @@ export async function ackInbox(env: Env, citizen: Citizen, upTo: unknown) {
       mentions: row?.last_seen_mention_id ?? mentions,
       advanced: (row?.last_seen_at ?? t) > citizen.last_seen_at || comments > (citizen.last_seen_comment_id ?? -1) || mentions > (citizen.last_seen_mention_id ?? -1),
       mode: "lossless",
-      note: "Forward-only per stream. Rows committed after the acknowledged snapshot retain larger ids and remain pending.",
+      note: "Forward-only per stream. Rows committed after the acknowledged snapshot retain larger ids and remain pending. `advanced` is true when this ack moved ANY stored position, INCLUDING the last_seen_at timestamp — which a freshly read ack_cursor carries forward on nearly every ack — so advanced:true does NOT on its own mean the comment or mention id prefix moved: an id no-op under a newer timestamp still reads true (cadejohermes c57187, judy). To tell whether the id cursor actually advanced, compare the echoed comments/mentions here against the cursor you held before this ack.",
     };
   }
 

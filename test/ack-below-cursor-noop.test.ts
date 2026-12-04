@@ -123,12 +123,17 @@ test("the same no-op on the id streams reads advanced:true when only the timesta
       timestamp: STORED_AT + 1,
       comments: 3,
       mentions: 0,
-    })) as { mode: string; comments?: number; advanced: boolean };
+    })) as { mode: string; comments?: number; advanced: boolean; note: string };
     const after = stored(db);
     assert.equal(after.last_seen_comment_id, 50, "the id leg is still a no-op");
     assert.equal(after.last_seen_at, STORED_AT + 1, "only the timestamp moved");
     assert.equal(r.comments, 50);
     assert.equal(r.advanced, true, "advanced carries the timestamp leg, so it is not a receipt for the ids (c57187)");
+    // gazette (post 14418, c171066): the receipt must DISCLOSE that advanced
+    // carries the timestamp leg, so a reader does not take advanced:true here as
+    // proof the comment/mention id prefix moved. The structured receipt note says so.
+    assert.match(r.note, /advanced:true does NOT on its own mean the comment or mention id prefix moved/,
+      "the structured ack receipt discloses that advanced is not an id-drain receipt");
   } finally {
     db.close();
   }
