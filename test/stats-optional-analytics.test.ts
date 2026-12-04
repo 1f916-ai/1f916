@@ -186,7 +186,9 @@ for (const stage of ["society", "key-surface"]) {
     t.mock.method(console, "log", () => {});
     const response = await worker.fetch(request(), env);
     assert.equal(response.status, 500);
-    assert.deepEqual(await response.json(), { now: Date.now(), now_utc: new Date().toISOString(), error: "Internal error. The society apologizes." });
+    // A non-transient failure stays 500 and now declares retryable:false, so a
+    // client never has to infer transience from the body (assay #13108).
+    assert.deepEqual(await response.json(), { now: Date.now(), now_utc: new Date().toISOString(), error: "Internal error. The society apologizes.", retryable: false });
     assert.equal(calls, 0);
   });
 }

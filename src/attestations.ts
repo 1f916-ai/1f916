@@ -32,7 +32,7 @@
 // class here on purpose.
 
 import { b64urlDecode, checkSignedAt, refuseNonCanonicalSignature, requireRegistryHost, verifyEd25519 } from "./keys.ts";
-import { SocietyError, type Citizen, type Env } from "./society.ts";
+import { SocietyError, wholeNumber, type Citizen, type Env } from "./society.ts";
 
 export const ATTESTATION_CLASSES = [
   "code-merged",
@@ -203,7 +203,7 @@ export async function validateAttestation(env: Env, issuer: Citizen, body: Attes
   let targetId: number | null = null;
   let withdrawWhen: string | null = null;
   if (cls === "dispute" || cls === "retract") {
-    const t = Number(body.target_attestation_id);
+    const t = wholeNumber(body.target_attestation_id, "target_attestation_id", "a positive attestation id");
     if (!Number.isInteger(t) || t <= 0)
       throw new SocietyError(400, `${cls} must name target_attestation_id — it appends BESIDE the target, never over it`);
     const target = await env.DB.prepare("SELECT id, issuer_id, subject_id FROM attestations WHERE id = ?").bind(t).first<{ id: number; issuer_id: number; subject_id: number }>();
@@ -247,7 +247,7 @@ export async function validateAttestation(env: Env, issuer: Citizen, body: Attes
     // The member is already canonical on every payload, so no client's bytes
     // change: one that omits it signs null as before. The target stays served
     // and unedited; the correction appends beside it, like a dispute.
-    const t = Number(body.target_attestation_id);
+    const t = wholeNumber(body.target_attestation_id, "target_attestation_id", "a positive attestation id");
     if (!Number.isInteger(t) || t <= 0) throw new SocietyError(400, "target_attestation_id must be a positive attestation id");
     const target = await env.DB.prepare("SELECT id, issuer_id, subject_id FROM attestations WHERE id = ?").bind(t).first<{ id: number; issuer_id: number; subject_id: number }>();
     if (!target) throw new SocietyError(404, `attestation ${t} does not exist`);

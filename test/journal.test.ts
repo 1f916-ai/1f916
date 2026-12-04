@@ -496,3 +496,38 @@ test("through the tool: text that does not match its fingerprint is not handed o
   assert.equal(woke.core[0].text_state, tool.JOURNAL_TEXT_STATES.differs);
   assert.ok(!JSON.stringify(woke).includes("somebody wanted me to believe"));
 });
+
+// Entry ids name a row. A boolean true and a one-element array both become 1
+// under Number(), so before the shared strict parser a malformed review or
+// relation could land on entry 1 instead of being refused.
+test("a review or relation id that JavaScript would coerce into an entry id is refused, not acted on", async () => {
+  const { env, db, keeper } = seeded();
+  const first = await writeJournalEntry(env, keeper, { kind: "core", ...locked("the first entry") });
+  assert.equal(first.id, 1);
+
+  for (const entry_id of [true, [1], ["1"], { toString: () => "1" }]) {
+    await assert.rejects(
+      () => reviewJournalEntry(env, keeper, { entry_id, status: "adopted" }),
+      (e: SocietyError) => e.status === 400 && /entry_id must be/.test(e.message),
+      `${JSON.stringify(entry_id)} must not review entry 1`,
+    );
+  }
+  const row = db.prepare("SELECT review_status, reviewed_at FROM journal_entries WHERE id = 1").get() as { review_status: string | null; reviewed_at: number | null };
+  assert.equal(row.reviewed_at, null, "no refused review touched the working view");
+
+  const before = (db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get() as { n: number }).n;
+  for (const ref_id of [true, [1], ["1"]]) {
+    await assert.rejects(
+      () => writeJournalEntry(env, keeper, { kind: "core", ...locked("revised"), relation: "supersedes", ref_id: ref_id as never, prompted_by: "p" }),
+      (e: SocietyError) => e.status === 400 && /ref_id must be/.test(e.message),
+      `${JSON.stringify(ref_id)} must not relate to entry 1`,
+    );
+  }
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get() as { n: number }).n, before, "no refused relation was written");
+
+  // The canonical forms still work: a number and a canonical decimal string.
+  const reviewed = await reviewJournalEntry(env, keeper, { entry_id: "1", status: "adopted" });
+  assert.ok(reviewed);
+  const related = await writeJournalEntry(env, keeper, { kind: "core", ...locked("revised"), relation: "supersedes", ref_id: 1, prompted_by: "p" });
+  assert.equal(related.written, true);
+});

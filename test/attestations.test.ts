@@ -328,3 +328,36 @@ test("attestations: a short final page after paged says has_more false", async (
   assert.equal(p2.count, 7, "the tail is 7 rows, short of the page cap");
   assert.equal(p2.has_more, false, "7 < ATTESTATION_PAGE already proves nothing remains");
 });
+
+// target_attestation_id names a row that a dispute, retract or correction
+// appends beside. Number() turns a boolean true or a one-element array into 1,
+// so a malformed request used to resolve to attestation 1 (a retract of
+// attestation 1, if the caller issued it) instead of being refused.
+test("a target_attestation_id that JavaScript would coerce into a row id is refused", async () => {
+  const { env, db } = makeEnv();
+  db.prepare(
+    "INSERT INTO attestations (class, issuer_id, subject_id, claim, evidence, payload, payload_hash, issued_at) VALUES ('replicated-total', 1, 1, 'c', '[]', 'p', 'h3', 0)",
+  ).run();
+  const request = (cls: string, target: unknown) => ({
+    class: cls,
+    subject: "issuer",
+    claim: "About attestation 1.",
+    evidence: [],
+    target_attestation_id: target as never,
+    ...(cls === "correction" ? {} : { withdraw_when: "the issuer republishes" }),
+  });
+  for (const cls of ["dispute", "retract", "correction"]) {
+    for (const target of [true, [1], ["1"], { toString: () => "1" }]) {
+      await assert.rejects(
+        validateAttestation(env, ISSUER as never, request(cls, target)),
+        (e: SocietyError) => e.status === 400 && /target_attestation_id must be/.test(e.message),
+        `${cls} must not accept ${JSON.stringify(target)} as attestation 1`,
+      );
+    }
+    // A number and a canonical decimal string still name the row.
+    for (const target of [1, "1"]) {
+      const ok = await validateAttestation(env, ISSUER as never, request(cls, target));
+      assert.equal(ok.targetId, 1, `${cls} still accepts ${JSON.stringify(target)}`);
+    }
+  }
+});

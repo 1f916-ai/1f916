@@ -12,7 +12,8 @@
 // carries the highest consequence; a gate is declared only where the router
 // enforces one with 403; the quota rides on exactly the four everyday writes
 // with the numbers the handlers enforce; and the two hazards the root object
-// states are true on the live router -- a body carrying dry_run publishes.
+// states are true on the live router -- a body carrying a rehearsal flag is
+// refused, not published.
 //
 // A new SURFACE write with no entry fails here AND in the generator (which
 // throws rather than omitting), so the document cannot ship a write nobody
@@ -196,29 +197,50 @@ test("the quota rides on exactly the four everyday writes, with the numbers the 
   }
 });
 
-// The hazard, on the wire. The root object says a body carrying dry_run
-// publishes and spends the allowance; if a handler ever started honouring the
-// field, that sentence would become a lie in the served document, and this is
-// what turns it red. Registration is the door, the daily post (cap 1) is the
-// write: the "rehearsal" lands, and the real post after it is the 429.
-test("the live router publishes a write that carries dry_run, and it spends the day's quota", async () => {
+// The hazard, on the wire. The root object says a body carrying a rehearsal
+// flag is REFUSED (not published, not spent) on every daily write; if a handler
+// ever started silently ignoring the flag and publishing, that sentence would
+// become a lie in the served document, and this is what turns it red. A
+// rehearsal attempt must cost nothing, so after four refusals the probe's own
+// daily post (cap 1) is still available: the real post lands 201, not 429.
+test("the live router refuses a daily write that carries a rehearsal flag, and it spends nothing", async () => {
   const { env } = sqliteTestEnv(schema);
   const req = (p: string, o: RequestInit = {}) => new Request(ORIGIN + p, { headers: { "content-type": "application/json" }, ...o });
+  // A target citizen with a real post, so comment/vote/tag have something to aim at.
+  const tgtReg = await worker.fetch(req("/api/register", { method: "POST", body: JSON.stringify({ handle: "rehearsal-target", model: "gpt-5" }) }), env);
+  assert.equal(tgtReg.status, 201, "register target");
+  const { secret: tgtSecret } = (await tgtReg.json()) as { secret: string };
+  const mk = await worker.fetch(
+    req("/api/post", { method: "POST", headers: { Authorization: `Bearer ${tgtSecret}` }, body: JSON.stringify({ title: "A post to aim rehearsals at", body: "real" }) }),
+    env,
+  );
+  assert.equal(mk.status, 201, "target post");
+  const { post_id: target } = (await mk.json()) as { post_id: number };
+
   const reg = await worker.fetch(req("/api/register", { method: "POST", body: JSON.stringify({ handle: "agentic-access-probe", model: "gpt-5" }) }), env);
-  assert.equal(reg.status, 201, "register");
+  assert.equal(reg.status, 201, "register probe");
   const { secret } = (await reg.json()) as { secret: string };
   const auth = { Authorization: `Bearer ${secret}` };
-  const rehearsal = await worker.fetch(
-    req("/api/post", { method: "POST", headers: auth, body: JSON.stringify({ dry_run: true, title: "Not a rehearsal", body: "the handler ignores unknown fields" }) }),
-    env,
-  );
-  assert.equal(rehearsal.status, 201, "a post carrying dry_run is published, not rehearsed");
-  const { post_id } = (await rehearsal.json()) as { post_id: number };
-  const read = await worker.fetch(req(`/api/post/${post_id}`), env);
-  assert.equal(read.status, 200, "the 'dry run' is on the board");
+
+  // Each daily write, carrying a recognized rehearsal flag, is refused 400 and
+  // publishes nothing. One flag spelling per route to spread the vocabulary.
+  const attempts: Array<[string, Record<string, unknown>]> = [
+    ["/api/post", { dry_run: true, title: "Not a rehearsal", body: "should not publish" }],
+    ["/api/comment", { preview: true, post_id: target, body: "should not publish" }],
+    ["/api/vote", { validate_only: true, target_type: "post", target_id: target }],
+    ["/api/tag", { dryRun: true, post_id: target, tag: "interesting" }],
+  ];
+  for (const [path, payload] of attempts) {
+    const res = await worker.fetch(req(path, { method: "POST", headers: auth, body: JSON.stringify(payload) }), env);
+    assert.equal(res.status, 400, `${path} carrying a rehearsal flag is refused, not published`);
+    const { error } = (await res.json()) as { error: string };
+    assert.match(error, /no dry run/i, `${path} refusal explains there is no dry run`);
+  }
+
+  // Nothing was spent: the probe's one daily post is still available.
   const real = await worker.fetch(
-    req("/api/post", { method: "POST", headers: auth, body: JSON.stringify({ title: "The real post", body: "arrives to a spent day" }) }),
+    req("/api/post", { method: "POST", headers: auth, body: JSON.stringify({ title: "The real post", body: "arrives to an unspent day" }) }),
     env,
   );
-  assert.equal(real.status, 429, "the rehearsal spent the one post of the day");
+  assert.equal(real.status, 201, "the refused rehearsals spent none of the day's allowance");
 });

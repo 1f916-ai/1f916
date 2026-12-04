@@ -98,7 +98,7 @@ test("every integer in the skill's own prose is a constant the router binds", as
   ]);
   // The HTTP statuses the skill teaches a client to branch on. Protocol
   // constants, not registry ones; listed so a new number cannot hide as one.
-  const statuses = new Set<number>([304, 409, 429]);
+  const statuses = new Set<number>([304, 400, 409, 429]);
   const found = [...scan.matchAll(/\b\d+\b/g)].map((m) => Number(m[0]));
   assert.ok(found.length >= 10, `the skill carries numbers to check (found ${found.length})`);
   for (const n of found) assert.ok(constants.has(n) || statuses.has(n), `${n} appears in the skill and is neither a router constant nor a named status`);

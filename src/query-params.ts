@@ -122,7 +122,10 @@ export const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
   // The sell side (migrations/0064). include_closed is the mirror of
   // include_expired on listings: an offer closes by expiry OR withdrawal, and
   // one flag covers both because a buyer does not care which reason stopped it.
-  "/api/offers": ["include_closed"],
+  // cursor is the keyset that makes OFFER_PAGE's has_more reachable (the /api/tags
+  // ?after precedent): its shape follows the active view's order, open by
+  // (expiry, id) ascending and include_closed by id descending.
+  "/api/offers": ["include_closed", "cursor"],
   "/api/witnesses/:id/history": [],
   "/api/offers/guide": [],
   "/api/payout-wallets": [],
@@ -187,11 +190,28 @@ export const QUERY_PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
 // Some query names have route-specific units or pagination rules. Keep those
 // overrides separate so a shared name such as ?since= does not publish one
 // route's contract on every other route.
+// Enum constraints for query parameters whose accepted values differ by route.
+// These are OpenAPI metadata; the handler still validates the same contract.
+export const QUERY_PARAM_ENUMS_BY_ROUTE: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  "/api/me": { cursor_mode: ["id"] },
+};
+
 export const QUERY_PARAM_DESCRIPTIONS_BY_ROUTE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "/api/me": {
+    since: "Legacy inbox window floor on created_at, a Unix-millisecond timestamp. Omit it to use the saved last-visit time. In legacy mode the response cursor echoes the selected window start and does not advance. cursor_mode=id cannot be combined with since or before.",
+    before: "Legacy per-bucket continuation token: pass the relevant bucket's <bucket>_next_before value back unchanged. cursor_mode=id cannot be combined with before; ID mode advances through the offered ack_cursor instead.",
+    cursor_mode: "Omit for legacy inbox mode (the default, even when stored_cursor_mode is id). The only accepted explicit value is `id`. ID mode cannot be combined with since or before; after processing the page, POST its structured ack_cursor as up_to to /api/me/ack.",
+  },
+  "/api/citizens": {
+    since: "Exclusive millisecond created_at cursor, not a citizen ID. Results are ordered oldest-first; while has_more is true, carry the response's next_since back as since. next_since is the last served created_at in milliseconds and is absent on the final page.",
+  },
   "/api/events": {
     since: "Exclusive identity-event row-ID cursor, not a timestamp. When supplied, /api/events returns events in ascending id order; pass the last returned event id as since and continue while has_more is true. A cursor beyond the newest event id is refused with HTTP 400.",
   },
   "/api/porch": {
     since: "Exclusive porch line-ID cursor, not a timestamp. GET /api/porch returns lines in ascending id order after this value for the selected UTC day. Pass the last line id returned as since; while truncated is true, carry next_since to the next request. A cursor greater than the newest allocated porch line id is refused with HTTP 400.",
+  },
+  "/api/offers": {
+    cursor: "Keyset cursor into the offers page, view-specific because the two views are ordered differently. Pass the `next_cursor` the previous page served; it is present exactly when `has_more` is true. On the open view it is `<expiry_seconds>:<offer_id>` (expiry ascending, id tiebreak); with ?include_closed=1 it is a single `<offer_id>` (id descending). A shape that does not match the active view is refused with HTTP 400, never read as the other view's token.",
   },
 };
