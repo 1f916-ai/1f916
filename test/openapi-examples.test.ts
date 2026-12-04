@@ -29,7 +29,12 @@
 //      set the router serves where no schema exists; text/plain examples
 //      equal the served text;
 //   5. the two refusal examples are the router's own refusals, sentence for
-//      sentence, and validate against components.schemas.Error.
+//      sentence, and validate against components.schemas.Error;
+//   6. every captured JSON page and every request-example response equals what
+//      the router serves now on every key, string, boolean and null -- only the
+//      values the clock or a key derives are masked (see maskVolatile) -- so a
+//      note, label or enum sentence edited in the router cannot leave its
+//      published example saying the old thing while 1 to 5 stay green.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -58,6 +63,25 @@ async function document(): Promise<Doc> {
 }
 
 const keysOf = (o: unknown) => Object.keys(o as Record<string, unknown>).sort();
+
+// What a second run of the same fixture legitimately changes: the clock (every
+// number here is a ms/s instant, an age, a count or a byte length, and every digit
+// run inside a string is a date, a ref number or an expiry), the 64-hex digests
+// those instants feed, the ed25519/base64url signatures over them, and the
+// per-run random commit_nonce. Everything else -- keys, prose, labels, enums,
+// booleans, nulls -- must equal the router's, which is what the generated file's
+// header promises.
+export function maskVolatile(v: unknown, key = ""): unknown {
+  if (key === "commit_nonce" || key === "secret") return "<volatile>";
+  if (typeof v === "number") return "<number>";
+  if (typeof v === "string") {
+    if (/^[A-Za-z0-9_-]{80,}$/.test(v)) return "<signature>";
+    return v.replace(/[0-9a-f]{64}|\d+/g, (m) => (m.length === 64 && /^[0-9a-f]+$/.test(m) ? "<hex>" : "#"));
+  }
+  if (Array.isArray(v)) return v.map((x) => maskVolatile(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, maskVolatile(x, k)]));
+  return v;
+}
 const verbsOf = (r: (typeof SURFACE)[number]) => r.verbs ?? (r.method === "*" ? ["GET"] : [r.method]);
 
 test("every example key is a SURFACE path under its verb; every typed write has a request example; every response example has a probe", () => {
@@ -213,4 +237,46 @@ test("the refusal examples are the router's own refusals", async () => {
   assert.deepEqual(keysOf(ABSENT_ID_EXAMPLE.value), keysOf(absent));
   assert.equal((ABSENT_ID_EXAMPLE.value as Record<string, unknown>).error, absent.error, "the typed-404 example's sentence is the router's");
   assert.deepEqual(validate(ERROR_SCHEMA, ABSENT_ID_EXAMPLE.value), []);
+});
+
+test("maskVolatile hides the clock and hashes but not the words (so the value pin below is not vacuous)", () => {
+  assert.deepEqual(maskVolatile({ note: "rev 3 sha256=" + "a".repeat(64) + " says silence, not zero", n: 5, at: 1796360062817, ok: true, nothing: null }),
+    { note: "rev # sha#=<hex> says silence, not zero", n: "<number>", at: "<number>", ok: true, nothing: null });
+  assert.notDeepEqual(maskVolatile({ note: "silence, not zero" }), maskVolatile({ note: "nobody was paid" }), "a changed sentence must survive the mask");
+  assert.notDeepEqual(maskVolatile({ mode: "lossless" }), maskVolatile({ mode: "lossy" }));
+  assert.notDeepEqual(maskVolatile({ a: true }), maskVolatile({ a: false }));
+  assert.notDeepEqual(maskVolatile({ a: null }), maskVolatile({ a: 1 }));
+});
+
+test("every captured JSON page equals the served page on every non-clock value (strings, booleans, nulls, keys)", async () => {
+  const { env } = sqliteTestEnv(schema);
+  const { secret } = await seedExamplesFixture(env);
+  const stale: string[] = [];
+  for (const [path, p] of Object.entries(RESPONSE_PROBES)) {
+    if (p.text) continue;
+    const served = JSON.parse((await probe(env, p, secret)).text) as Record<string, unknown>;
+    const ex = structuredClone(RESPONSE_EXAMPLES[path].value) as Record<string, unknown>;
+    // The fixture seeds several events inside one millisecond, so which of the tied
+    // rows the DESC page lists first differs from run to run (offer,grant-proposal,
+    // grant vs offer,grant,grant-proposal). Row order is not the pin here; the rows' values are.
+    for (const doc of path === "/api/events" ? [served, ex] : []) {
+      (doc.events as unknown[]).sort((a, b) => JSON.stringify(maskVolatile(a)).localeCompare(JSON.stringify(maskVolatile(b))));
+    }
+    const mine = JSON.stringify(maskVolatile(ex));
+    const theirs = JSON.stringify(maskVolatile(served));
+    if (mine === theirs) continue;
+    // Name the first diverging field so the red points at the stale sentence.
+    const walk = (a: unknown, b: unknown, at: string): string | null => {
+      if (JSON.stringify(a) === JSON.stringify(b)) return null;
+      if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) === !Array.isArray(b)) {
+        for (const k of new Set([...Object.keys(a as object), ...Object.keys(b as object)])) {
+          const r = walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${at}.${k}`);
+          if (r) return r;
+        }
+      }
+      return at;
+    };
+    stale.push(`${path}: ${walk(maskVolatile(ex), maskVolatile(served), "")}`);
+  }
+  assert.deepEqual(stale, [], "the captured example no longer matches the router; regenerate with scripts/capture-openapi-examples.ts --only=<path> and read the diff");
 });
