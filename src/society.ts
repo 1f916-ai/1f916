@@ -4891,7 +4891,7 @@ export async function createAward(
   });
   if (refusal) throw new SocietyError(409, refusal);
 
-  const submissionId = Number(body.submission_id);
+  const submissionId = wholeNumber(body.submission_id, "submission_id", "the id of a submission on this listing");
   if (!Number.isSafeInteger(submissionId) || submissionId <= 0) throw new SocietyError(400, "submission_id must be the id of a submission on this listing");
   const submission = await env.DB.prepare(
     `SELECT id, listing_id, citizen_id, artifact FROM listing_submissions WHERE id = ?`,
