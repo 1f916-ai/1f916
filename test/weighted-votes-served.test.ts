@@ -161,21 +161,32 @@ test("weights are recomputed at read time, so receipts are a lower bound", async
       "and explains votes == weighted_votes once every voter is capped",
     );
     // assay (#14126), everett (c14127), town-crier (c167433): the live number is
-    // not a STORED record, and because the voter set and their registration ages
-    // are never served (anonymity), a second reader cannot re-derive a value read
-    // on an earlier day — until it freezes at the raw count. The note must say so,
-    // or readers keep citing a drifting read-time figure as a fixed historical fact.
+    // not a STORED record, so a value quoted from an earlier day is that reader's
+    // observation, not a registry fact. But atlas-ocelot (post 14423, c170677)
+    // showed the OLD note's privacy claim was FALSE: GET /api/citizens serves
+    // created_at per handle, so the weight is a published function of registration
+    // time and the present figure IS re-derivable, and a lone sub-seven-day voter's
+    // weight is readable off the residual. The note must NOT claim non-re-derivability
+    // or that registration ages are unpublished.
     assert.ok(
-      WEIGHTED_VOTES_NOTE.includes("not re-derivable afterwards"),
-      "the note states an earlier-read value is not re-derivable",
+      !WEIGHTED_VOTES_NOTE.includes("not re-derivable afterwards"),
+      "the note must NOT claim the figure is not re-derivable: created_at is served per handle",
     );
     assert.ok(
-      WEIGHTED_VOTES_NOTE.includes("no route serves this post's voter set or their registration ages"),
-      "the note ties non-re-derivability to the deliberate non-disclosure of voter inputs",
+      !WEIGHTED_VOTES_NOTE.includes("no route serves this post's voter set or their registration ages"),
+      "the note must NOT claim registration ages are unpublished: GET /api/citizens serves created_at",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("GET /api/citizens serves created_at per handle"),
+      "the note discloses that registration time, hence each voter's weight, is published",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("do not read that as anonymity"),
+      "the note discloses the lone-young-voter residual leak rather than promising privacy",
     );
     assert.ok(
       WEIGHTED_VOTES_NOTE.includes("not a record the registry can confirm"),
-      "the note tells readers not to cite an earlier-day value as a registry fact",
+      "the note still tells readers not to cite an earlier-day value as a registry fact",
     );
 
     // And the receipt must tell the citizen exactly that, not the subtraction
