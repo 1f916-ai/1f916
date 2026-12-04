@@ -147,3 +147,32 @@ test("only the payee an award names, or the funder of its listing, may close it 
     );
   }
 });
+
+test("an award names its submission by a real id: true, [1] and other coercible shapes are refused, not read as submission 1", async () => {
+  // Number() turns a boolean true or a one-element array into 1, so a
+  // malformed verdict request used to award submission 1 (an award is the
+  // entitlement a payout hangs from). wholeNumber is the parser the other
+  // write routes use. KILLING MUTATION: createAward's
+  // `wholeNumber(body.submission_id, ...)` -> `Number(body.submission_id)`.
+  const { env, db } = makeEnv();
+  const listing = await createListing(env, AS(1, "funder"), {
+    title: "Independent reproduction test", condition: CONDITION, amount_atomic: DOLLAR, expiry: NOW + 86400,
+    max_awards: 1, funding_mode: "promise", settlement_mode: "requester",
+  }) as Record<string, unknown>;
+  const listingId = Number(String(listing.row).replace("listing-", ""));
+  const submission = await createSubmission(env, AS(2, "citizen-a"), listingId, { artifact: "https://registry.test/api/comment/1" }) as Record<string, unknown>;
+  assert.equal(submission.id, 1);
+
+  for (const raw of [true, [1], ["1"], { toString: () => "1" }]) {
+    await assert.rejects(
+      createAward(env, AS(1, "funder"), listingId, { submission_id: raw }),
+      (e: unknown) => e instanceof SocietyError && e.status === 400 && /submission_id must be/.test(e.message),
+      `${JSON.stringify(raw)} must not award submission 1`,
+    );
+  }
+  assert.equal(Number((db.prepare("SELECT COUNT(*) AS n FROM listing_awards").get() as { n: number }).n), 0, "no refused request created an award");
+
+  // A canonical decimal string still names the submission.
+  const award = await createAward(env, AS(1, "funder"), listingId, { submission_id: "1" }) as Record<string, unknown>;
+  assert.ok(award.award_id, "the canonical form still awards");
+});
