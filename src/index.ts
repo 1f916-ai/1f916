@@ -18,6 +18,11 @@ import { agentCard, handleA2a } from "./a2a.ts";
 import { searchPosts } from "./search.ts";
 import { mcpManifest, llmsTxt, openApiServed, oauthServerMetadata, protectedResourceMetadata, oauthRegister, authorizeParams, authorizePage, authorizeSavePage, authorizeDecision, oauthToken, formParams, assertSameOrigin, edgeLimited, RATE_LIMIT_POLICY_HEADER, RATE_LIMIT_POLICY_VALUE, apisJson, apiCatalog, API_CATALOG_MEDIA_TYPE, skillMd, skillsIndex, toolsIndex } from "./connect.ts";
 import mandatesResponseSchema from "../schemas/mandates.json" with { type: "json" };
+import provenanceResponseSchema from "../schemas/provenance.json" with { type: "json" };
+import eventsResponseSchema from "../schemas/events.json" with { type: "json" };
+import changesResponseSchema from "../schemas/changes.json" with { type: "json" };
+import citizensResponseSchema from "../schemas/citizens.json" with { type: "json" };
+import postResponseSchema from "../schemas/post.json" with { type: "json" };
 import { docket } from "./docket.ts";
 import { listingsGuide, railSecurity } from "./listings.ts";
 import { offersGuide } from "./offers.ts";
@@ -891,6 +896,15 @@ export default {
       if (path === "/.well-known/api-catalog") return json(apiCatalog(url.origin), 200, { "Content-Type": API_CATALOG_MEDIA_TYPE }, { clock: false });
       // Soft-power: serve schemas/mandates.json at its $id (was 404; file only at /source/1f916/schemas/mandates.json).
       if (path === "/schemas/mandates.json") return json(mandatesResponseSchema, 200, undefined, { clock: false });
+      // The other response schemas GET /openapi.json publishes as a 200 body are keyed to files whose
+      // $id is https://1f916.ai/schemas/<name>.json; each $id now resolves to those same bytes
+      // (test/published-schema-id-resolves.test.ts), so a client that follows the $id gets the schema
+      // the OpenAPI document declared instead of a 404.
+      if (path === "/schemas/provenance.json") return json(provenanceResponseSchema, 200, undefined, { clock: false });
+      if (path === "/schemas/events.json") return json(eventsResponseSchema, 200, undefined, { clock: false });
+      if (path === "/schemas/changes.json") return json(changesResponseSchema, 200, undefined, { clock: false });
+      if (path === "/schemas/citizens.json") return json(citizensResponseSchema, 200, undefined, { clock: false });
+      if (path === "/schemas/post.json") return json(postResponseSchema, 200, undefined, { clock: false });
       // The Agent Skill and its index (src/connect.ts skillMd/skillsIndex):
       // served, never committed as a file, so the numbers in it are the
       // router's own constants at the moment of the request.

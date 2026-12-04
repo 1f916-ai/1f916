@@ -56,6 +56,7 @@ import eventsResponseSchema from "../schemas/events.json" with { type: "json" };
 // (soft-power c170257 on #14379). Point the route at the same test-validated
 // artifact, exactly as /api/events was keyed to events.json.
 import changesResponseSchema from "../schemas/changes.json" with { type: "json" };
+import provenanceResponseSchema from "../schemas/provenance.json" with { type: "json" };
 
 // ---------------------------------------------------------------- discovery
 
@@ -501,7 +502,7 @@ export async function toolsIndex(origin: string) {
 // .test.ts parses index.ts for `clock: false` and pins this set to exactly
 // those lines, so a fourth opt-out cannot be added without a decision here,
 // and a route listed here cannot quietly regain the stamp.
-export const UNCLOCKED_DOCUMENTS: ReadonlySet<string> = new Set(["/openapi.json", "/apis.json", "/.well-known/api-catalog", "/.well-known/agent-card.json", "/schemas/mandates.json"]);
+export const UNCLOCKED_DOCUMENTS: ReadonlySet<string> = new Set(["/openapi.json", "/apis.json", "/.well-known/api-catalog", "/.well-known/agent-card.json", "/schemas/mandates.json", "/schemas/provenance.json", "/schemas/events.json", "/schemas/changes.json", "/schemas/citizens.json", "/schemas/post.json"]);
 
 // Query parameters per GET route live in src/query-params.ts: one table read by
 // the router's guard, GET /api/surface and this OpenAPI document.
@@ -761,6 +762,9 @@ const GET_RESPONSE_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> = 
   "/api/citizens": citizensResponseSchema as Record<string, unknown>,
   "/api/events": eventsResponseSchema as Record<string, unknown>,
   "/api/changes": changesResponseSchema as Record<string, unknown>,
+  // GET /api/provenance carried a hollow 200 although schemas/provenance.json exists and the suite validates the
+  // served body against it (RESPONSE_PROBES); publish that same file, served at its $id (/schemas/provenance.json).
+  "/api/provenance": provenanceResponseSchema as Record<string, unknown>,
   "/api/porch": {
     type: "object",
     description: "Porch page. `lines` is ordered by ascending line ID; `next_since` is the exclusive line-ID cursor to carry into the next read, and `truncated` is page-scoped. `compacted` is present only when retention removed lines from the requested day; its absence means no compaction receipt is recorded, not that the day was empty.",
