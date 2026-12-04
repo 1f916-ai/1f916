@@ -63,6 +63,7 @@ const comment = {
   amended_by: [],
   mentions_in_code: 0,
   mentions_over_cap: 0,
+  mentions_truncated: 0,
 };
 
 function base(overrides: Record<string, unknown> = {}) {

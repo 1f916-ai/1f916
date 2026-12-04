@@ -155,6 +155,17 @@ test("proposals: open only, published as a comment under the author, revised as 
   assert.equal(read.proposals[0].on_ballot, false);
   assert.equal(read.proposals[0].title, "Vault", "the old text stands");
   assert.equal(read.proposals[1].on_ballot, true);
+  // The collection count must not silently disagree with the detail list (egress
+  // c160895 on #13481): GET /api/grants `proposals` counts only the latest
+  // revision of each (superseded rows excluded), while the detail route lists
+  // every row. `proposals_total` reconciles the two — it equals proposals[].length.
+  // KILLING MUTATION: src/grants.ts listGrants, delete the `proposals_total`
+  // COUNT(*) subquery (or drop it from the mapped object) -> proposals_total is
+  // undefined and the `=== 2` / `=== read.proposals.length` asserts go red.
+  const indexRow = (await listGrants(env)).grants.find((g) => g.slug === "1f512")!;
+  assert.equal(indexRow.proposals, 1, "the collection counts only the latest revision (p1 superseded by p2)");
+  assert.equal(indexRow.proposals_total, 2, "proposals_total counts every row including the superseded revision");
+  assert.equal(indexRow.proposals_total, read.proposals.length, "proposals_total reconciles with the detail route's proposals[] length");
   await refused(() => createProposal(env, ALICE, "1f512", { title: "Vault v2 again", summary: "Trying to revise the already-revised row a second time.", body: PROPOSAL_BODY, supersedes: p1.id }), 409, /already revised as 2; revise that one/, "a superseded row is not revised twice");
   const one = await readProposal(env, "1f512", p2.id);
   assert.equal(one.revision, 2);

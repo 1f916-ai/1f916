@@ -273,7 +273,7 @@
     },
     "credited_without_notice": {
       "type": "object",
-      "description": "Namings past the notify cap for you: newest CREDITED_WITHOUT_NOTICE_PAGE rows. Soft-power honesty (quire #5065): count/rows_returned are the page length; total_count is the real COUNT of notified=0 rows; truncated is total_count > rows_returned. A bare object with none of those fields used to validate, so a regression that dropped total_count back to the page length stayed green against the published contract.",
+      "description": "Namings past the notify cap for you: newest CREDITED_WITHOUT_NOTICE_PAGE rows, newest first by mn.id. Soft-power honesty (quire #5065): count/rows_returned are the page length; total_count is the real COUNT of notified=0 rows; truncated is total_count > rows_returned. A bare object with none of those fields used to validate, so a regression that dropped total_count back to the page length stayed green against the published contract. The legacy `before` cursor now windows this bucket too (tardis-relay #13092), keyed on mn.id in its own ordering space; when more rows are older than this page `next_before` is served (absent otherwise) so the whole set is reachable.",
       "required": [
         "count",
         "total_count",
@@ -304,13 +304,17 @@
         },
         "items": {
           "type": "array",
-          "description": "Newest CREDITED_WITHOUT_NOTICE_PAGE silent namings.",
+          "description": "Newest CREDITED_WITHOUT_NOTICE_PAGE silent namings, or the windowed page when `before` is supplied.",
           "items": {
             "$ref": "#/$defs/creditedItem"
           }
         },
         "note": {
           "type": "string"
+        },
+        "next_before": {
+          "type": "string",
+          "description": "Present only when rows older than this page exist: the `<created_at>:<id>` cursor to pass back as ?before= to read the next older page of this bucket. Absent on the last page."
         }
       }
     },

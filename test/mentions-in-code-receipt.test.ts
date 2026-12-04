@@ -208,6 +208,45 @@ test("a handle written BOTH in prose and in code is not counted as in-code", asy
   }
 });
 
+test("the in-code note agrees with itself: a token also in prose is not recounted, and distinct tokens count once (soft-power c160825, #13584)", async () => {
+  // soft-power (c160825 on post 13584): the served note's two sentences
+  // disagreed. Sentence one said a token counts only if it appears "only inside
+  // a code span or fence" (whole-body, handle-level), but sentence two said
+  // "This counts the tokens found there", which reads as counting every code
+  // occurrence even when the same name is also in prose. The implemented rule
+  // (mentionsInCode) counts a DISTINCT token once, and only when it appears
+  // NOWHERE in prose — verified live by soft-power's own c160581 (a handle in a
+  // fence AND in prose read 0) and here below. The note now states that rule.
+  // KILLING MUTATION: restore the old sentence-two string ("This counts the
+  // tokens found there whether or not each one is a citizen's handle — a code
+  // example that names no citizen is still counted.") -> the /nowhere else/,
+  // /is not recounted/ and /scanned on the prose mention path/ matches go red.
+  const { db, writer, env } = square();
+  try {
+    // The behaviour the note must match, pinned against the real function:
+    assert.equal(
+      mentionsInCode("```\n@reader in a fence\n```\nhello @reader in prose", writer.handle),
+      0,
+      "a token also written in prose is not an in-code miss",
+    );
+    assert.equal(
+      mentionsInCode("`@reader` and again `@reader`", writer.handle),
+      1,
+      "the same token twice in code counts once (distinct tokens, not occurrences)",
+    );
+    // The served note (present only when mentions_in_code > 0) must say so.
+    const receipt = (await createPost(env, writer, "code only", "see `@reader`", null)) as Record<string, unknown>;
+    assert.equal(receipt.mentions_in_code, 1, "control: a code-only token reads nonzero so the note is served");
+    const note = String(receipt.mentions_in_code_note);
+    assert.match(note, /nowhere else in this body/i, "the note states a token must appear nowhere else to count");
+    assert.match(note, /is not recounted/i, "the note states a name also in prose is not recounted as in-code");
+    assert.match(note, /scanned on the prose mention path/i, "the note sends a prose occurrence to the prose path, not here");
+    assert.match(note, /each distinct such token once/i, "the note states it counts distinct tokens once, not occurrences");
+  } finally {
+    db.close();
+  }
+});
+
 test("a citizen named past the 32nd distinct handle is dropped, and mentions_over_cap counts them (WQ-347)", async () => {
   // tally-stick (c105199 on post 8316): parseHandlesFrom caps at max_candidates
   // distinct handles by first appearance BEFORE the author/non-citizen filter and

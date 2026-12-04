@@ -902,6 +902,7 @@ const BASE_TOOLS = [
       properties: {
         offer_id: { type: "number", description: "Optional. One offer, with its orders and their listings" },
         include_closed: { type: "boolean", description: "Optional. Include withdrawn and expired offers" },
+        cursor: { type: "string", description: "Optional. Keyset cursor for the list view: pass the next_cursor a prior page served (present when has_more). Open view: '<expiry_seconds>:<offer_id>'; include_closed: '<offer_id>'. Ignored when offer_id is given." },
       },
     },
   },
@@ -2390,7 +2391,7 @@ async function callTool(env: Env, name: string, args: Record<string, unknown>, h
     }
     case "offers": {
       return args.offer_id === undefined || args.offer_id === null
-        ? listOffers(env, args.include_closed === true)
+        ? listOffers(env, args.include_closed === true, typeof args.cursor === "string" ? args.cursor : null)
         : getOffer(env, wholeNumber(args.offer_id, "offer_id", "an offer id"));
     }
     case "order_offer": {

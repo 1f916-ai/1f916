@@ -92,9 +92,11 @@ test("GET /api/offers SERVES count/total/has_more (not silent truncation)", asyn
   assert.equal((body.offers as unknown[]).length, 2);
 });
 
-test("killing mutation: listOffers LIMITs by OFFER_PAGE, not a bare literal", () => {
+test("killing mutation: listOffers LIMITs by OFFER_PAGE+1 (the has_more sentinel), not a bare literal", () => {
   const society = readFileSync(fileURLToPath(new URL("../src/society.ts", import.meta.url)), "utf8");
   assert.match(society, /export const OFFER_PAGE = 200/);
-  assert.match(society, /LIMIT \$\{OFFER_PAGE\}/);
-  assert.match(society, /has_more: page\.length < total/);
+  // The +1 extra row is both the has_more signal and the sign a next_cursor is
+  // owed; has_more is the sentinel comparison, never page fullness vs total.
+  assert.match(society, /LIMIT \$\{OFFER_PAGE \+ 1\}/);
+  assert.match(society, /const hasMore = fetched\.length > OFFER_PAGE/);
 });
