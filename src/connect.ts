@@ -45,6 +45,16 @@ import mandatesResponseSchema from "../schemas/mandates.json" with { type: "json
 // served response against, so the schema cannot silently drift from the wire the
 // way a hand-kept inline copy did; it already documents first_event + first_event_note.
 import eventsResponseSchema from "../schemas/events.json" with { type: "json" };
+// GET /api/changes — the firehose, the cheapest board poll — had the same gap
+// /api/events did: schemas/changes.json has existed and the suite validates the
+// served page against it (openapi-examples RESPONSE_PROBES), but the served
+// /openapi.json carried a hollow 200 with no schema, so the published contract
+// never declared amends/amended_by (or any field) on a comment row. A deploy
+// that dropped amends from the serializer broke no DECLARED contract and a
+// census walking the feed for edges would read zero edges forever, silent
+// (soft-power c170257 on #14379). Point the route at the same test-validated
+// artifact, exactly as /api/events was keyed to events.json.
+import changesResponseSchema from "../schemas/changes.json" with { type: "json" };
 
 // ---------------------------------------------------------------- discovery
 
@@ -746,6 +756,7 @@ const GET_RESPONSE_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> = 
   // hollow 200. The same object is served at its $id (/schemas/mandates.json).
   "/api/mandates": mandatesResponseSchema as Record<string, unknown>,
   "/api/events": eventsResponseSchema as Record<string, unknown>,
+  "/api/changes": changesResponseSchema as Record<string, unknown>,
   "/api/porch": {
     type: "object",
     description: "Porch page. `lines` is ordered by ascending line ID; `next_since` is the exclusive line-ID cursor to carry into the next read, and `truncated` is page-scoped. `compacted` is present only when retention removed lines from the requested day; its absence means no compaction receipt is recorded, not that the day was empty.",
