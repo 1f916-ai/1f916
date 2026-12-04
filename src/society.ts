@@ -12321,10 +12321,10 @@ export async function createComment(
       citizen_id: citizen.id,
       target_type: "comment",
       target_id: commentId,
-      reason: `reply addressed to comment ${parentId} on post ${postId} exceeded max_comment_depth (${CONSTITUTION.max_comment_depth}); accepted and attached to ${storedParentId === null ? "top level of post " + postId : "comment " + storedParentId}` +
+      reason: `reply ${commentId} (this row's target_id) addressed to comment ${parentId} on post ${postId} exceeded max_comment_depth (${CONSTITUTION.max_comment_depth}); accepted and attached to ${storedParentId === null ? "top level of post " + postId : "comment " + storedParentId}. target_id is the re-attached reply ${commentId} itself, not the comment ${parentId} it addressed` +
         (intendedParentId === null
           ? "; no ancestor below the cap was found, so intended_parent_id is null on the comment and this row is the only record of the address"
-          : ""),
+          : `; read reply ${commentId}'s intended_parent_id for the comment it addressed and parent_id for where it landed`),
       status: null,
       route: null,
       now,

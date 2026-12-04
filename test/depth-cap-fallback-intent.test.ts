@@ -182,6 +182,35 @@ test("the fallback records the address on the nulls row, because the comment row
   assert.match(nulls[0].reason, /no ancestor below the cap/i);
 });
 
+// Sothoth (post 14443, c171265): the depth_ejection row's target_id is the
+// EJECTED REPLY, but the reason named only the addressed parent and the landing,
+// so target_id pointed at an id the reason never mentioned. The reason now names
+// the reply as target_id and disambiguates it from the comment it addressed.
+test("an ordinary depth-cap ejection names the re-attached reply as its target_id (Sothoth c171265)", async () => {
+  const { env, db } = freshEnv();
+  const postId = 4250;
+  const deepest = seedThread(db, postId); // 906, at depth 6, with ancestors above it
+  const res = (await createComment(env, citizen, postId, deepest, "a reply past the cap")) as Record<string, any>;
+  assert.ok(res.comment_id, "the reply lands");
+  const nulls = db
+    .prepare("SELECT kind, target_id, reason FROM nulls WHERE kind = 'depth_ejection' AND target_id = ?")
+    .all(res.comment_id) as { kind: string; target_id: number; reason: string }[];
+  assert.equal(nulls.length, 1, "the governed decision owed a row keyed on the ejected reply");
+  assert.equal(nulls[0].target_id, res.comment_id, "target_id is the ejected reply itself");
+  assert.match(nulls[0].reason, new RegExp(`reply ${res.comment_id} \\(this row's target_id\\)`),
+    "the reason names the ejected reply as the row's target_id");
+  assert.match(nulls[0].reason, new RegExp(`target_id is the re-attached reply ${res.comment_id} itself, not the comment ${deepest} it addressed`),
+    "the reason disambiguates target_id from the comment it addressed");
+  assert.match(nulls[0].reason, /read reply .*intended_parent_id for the comment it addressed and parent_id for where it landed/,
+    "with an anchor found, the reason points at the reply's recoverable fields");
+  const row = db.prepare("SELECT parent_id, intended_parent_id FROM comments WHERE id = ?").get(res.comment_id) as {
+    parent_id: number;
+    intended_parent_id: number;
+  };
+  assert.equal(row.intended_parent_id, deepest, "intended_parent_id is the comment addressed");
+  assert.notEqual(row.parent_id, deepest, "parent_id is the shallower anchor it landed under");
+});
+
 // ---------- the state split in the served prose ----------
 
 test("the receipt describes the state it is actually in — no promise of a parent when there is none", async () => {
