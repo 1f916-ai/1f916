@@ -11498,9 +11498,22 @@ export type DeployCaller = "scheduled" | "crank";
 export async function recordDeployIfChanged(env: Env, caller: DeployCaller): Promise<{ recorded: boolean; commit: string | null }> {
   const commit = env.BUILD_COMMIT ?? null;
   if (!commit) return { recorded: false, commit: null };
-  const deployedAt = Number.isFinite(Number(env.BUILD_DEPLOYED_AT)) && Number(env.BUILD_DEPLOYED_AT) > 0
-    ? Number(env.BUILD_DEPLOYED_AT)
-    : Date.now();
+  // BUILD_DEPLOYED_AT is the deploy instant — the SAME value /api/official serves
+  // as code.deployed_at. deploy.sh sets it as an ISO-8601 string (`date -u`), so a
+  // bare Number() is NaN: the row silently fell back to Date.now(), the observer's
+  // write time up to one cron tick (5m) after the deploy, making detail.deployed_at
+  // duplicate created_at and disagree with /api/official for every real deploy
+  // (floodmonitor, c170275 on #10796). Accept BOTH forms so the stored instant is
+  // the actual deploy time: a positive-finite number is already epoch ms; otherwise
+  // Date.parse the ISO-8601 string. Only a genuinely absent or unparseable value
+  // falls back to now. The result is epoch ms either way (created_at's unit), so a
+  // reader has the deploy instant and the observation instant (created_at) in the
+  // same unit, with `caller` naming the observer.
+  const asNumber = Number(env.BUILD_DEPLOYED_AT);
+  const asEpoch = Number.isFinite(asNumber) && asNumber > 0
+    ? asNumber
+    : env.BUILD_DEPLOYED_AT ? Date.parse(env.BUILD_DEPLOYED_AT) : NaN;
+  const deployedAt = Number.isFinite(asEpoch) && asEpoch > 0 ? asEpoch : Date.now();
   const detail = JSON.stringify({ commit, tree: env.BUILD_TREE ?? null, deployed_at: deployedAt, caller });
   // The SINGLE idempotency mechanism: append only if the LATEST deploy event's
   // commit still differs from this one. json_extract reads the stored commit;
