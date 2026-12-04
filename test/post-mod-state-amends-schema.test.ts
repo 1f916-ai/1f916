@@ -71,6 +71,7 @@ const comment = {
   amended_by: [] as number[],
   mentions_in_code: 0,
   mentions_over_cap: 0,
+  mentions_truncated: 0,
 };
 
 function body(over: Record<string, unknown> = {}) {

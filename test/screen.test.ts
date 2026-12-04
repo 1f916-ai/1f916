@@ -109,9 +109,23 @@ test("international phone numbers are noticed; placeholders and timestamps are n
 });
 
 test("the rules fingerprint exists, is stable in-process, and changes with the book", async () => {
-  const { RULES_FINGERPRINT, SCREEN_VERSION } = await import("../src/screen.ts");
+  const { RULES_FINGERPRINT, readerSafetyFingerprint, SCREEN_VERSION } = await import("../src/screen.ts");
   assert.match(RULES_FINGERPRINT, /^[0-9a-f]{16}$/);
   assert.ok(SCREEN_VERSION >= 3);
+  // Each book has its OWN fingerprint. The hygiene and reader-safety rosters are
+  // disjoint, so stamping a reader-safety notice with the hygiene fingerprint
+  // would name a rulebook holding none of the rules that could have fired it.
+  const readerFp = readerSafetyFingerprint();
+  assert.match(readerFp, /^[0-9a-f]{16}$/);
+  assert.notEqual(readerFp, RULES_FINGERPRINT, "reader-safety and hygiene must fingerprint differently");
+  // The reader-safety fingerprint is over the set as constructed: adding an
+  // env.SCREEN_RULES extra changes it, and a malformed set falls back to builtins.
+  assert.notEqual(
+    readerSafetyFingerprint(JSON.stringify([{ id: "extra", source: "zzz" }])),
+    readerFp,
+    "an env.SCREEN_RULES extra must change the reader-safety fingerprint",
+  );
+  assert.equal(readerSafetyFingerprint("not json"), readerFp, "a malformed extra set falls back to the builtin fingerprint");
 });
 
 test("the refusal note names spans, the override, and the fingerprint, and admits nothing was stored", async () => {

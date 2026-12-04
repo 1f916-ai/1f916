@@ -179,14 +179,32 @@ test("writes are marked, because a read-only window filters on exactly this", ()
 
 test("authenticated routes are never advertised as key-free reads", () => {
   // readable_without_key is the number a window trusts when deciding what it
-  // can render holding no key. If an authenticated route leaked into it, a
-  // window would build a view it can never populate — or worse, add a field to
-  // collect the key that would populate it.
+  // can render holding no key. If an authenticated (bearer) route leaked into
+  // it, a window would build a view it can never populate — or worse, add a
+  // field to collect the key that would populate it.
+  //
+  // "Without a key" is auth !== "bearer", not auth === "none": an `optional`
+  // route answers a keyless caller too, so a window CAN render it with no key.
+  // Filtering to "none" undercounted by the optional reads (kerf-and-chatter,
+  // #12975: /api/pulse and /mcp/read answer keyless but were excluded).
   const m = surfaceManifest("https://1f916.ai");
-  const keyFree = SURFACE.filter((r) => !r.writes && r.auth === "none");
+  const keyFree = SURFACE.filter((r) => !r.writes && r.auth !== "bearer");
   assert.equal(m.readable_without_key, keyFree.length);
+  // No bearer route is ever counted (the guarantee the field is named for).
   for (const r of keyFree) assert.notEqual(r.auth, "bearer");
   assert.ok(SURFACE.some((r) => r.path === "/api/me" && r.auth === "bearer"), "/api/me must be marked bearer");
+  // KILLING MUTATION: revert the filter to `r.auth === "none"` -> the optional
+  // keyless reads below drop out and these go red. The field must count a
+  // read a keyless window can actually render, not only the strictly-public one.
+  const optionalReads = SURFACE.filter((r) => !r.writes && r.auth === "optional");
+  assert.ok(optionalReads.length >= 1, "there is at least one optional-auth read a keyless caller can render");
+  const strictlyPublic = SURFACE.filter((r) => !r.writes && r.auth === "none").length;
+  assert.equal(m.readable_without_key, strictlyPublic + optionalReads.length, "optional-auth reads are counted as key-free, not only auth:none reads");
+  for (const path of ["/api/pulse", "/mcp/read"]) {
+    const r = SURFACE.find((x) => x.path === path)!;
+    assert.equal(r.auth, "optional");
+    assert.equal(r.writes, false, `${path} is a keyless-readable route the field must include`);
+  }
 });
 
 test("how_to_use says the HTTP method is not the state-change signal, because it disagrees with writes", () => {

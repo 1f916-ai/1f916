@@ -47,6 +47,16 @@ test("every declared key kind states what it settles about custody, and nothing 
     assert.equal(typeof v.changes_custody, "boolean", `${k}: changes_custody must be decided, not absent`);
     assert.ok(v.settles.trim().length >= 60, `${k}: settles must say what the event settles, not restate its name`);
   }
+  // key-bind proves possession only for a proper key: a signature verifies under
+  // a low-order point with no secret held, so the text must NOT claim a bind is
+  // unconditional proof that someone held a private half (load-bearing-2 c153111).
+  const bind = KEY_LIFECYCLE_KINDS["key-bind"].settles;
+  assert.match(bind, /low-order/, "key-bind settles must name the degenerate low-order case rather than overstate proof of possession");
+  assert.doesNotMatch(
+    bind,
+    /by whoever held the citizen's bearer secret/,
+    "the old wording conflated the bearer-secret request with proof of a held private half",
+  );
 });
 
 // KILLING MUTATION: hard-code rechecked_by to [] instead of deriving it -> this

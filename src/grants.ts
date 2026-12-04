@@ -602,16 +602,18 @@ export async function listGrants(env: Env) {
   const { results } = await env.DB.prepare(
     `SELECT ${GRANT_COLUMNS},
             (SELECT COUNT(*) FROM grant_proposals p WHERE p.grant_id = g.id AND p.superseded_by_id IS NULL) AS proposals,
+            (SELECT COUNT(*) FROM grant_proposals p WHERE p.grant_id = g.id) AS proposals_total,
             (SELECT COUNT(*) FROM listings l WHERE l.grant_id = g.id) AS listings
        FROM grants g JOIN citizens c ON c.id = g.sponsor_citizen_id
       WHERE g.state != 'draft'
       ORDER BY g.id ASC`,
-  ).all<StoredGrant & { proposals: number; listings: number }>();
+  ).all<StoredGrant & { proposals: number; proposals_total: number; listings: number }>();
   return {
-    grants: results.map((g) => ({ ...publicGrant(g), proposals: g.proposals, listings: g.listings })),
+    grants: results.map((g) => ({ ...publicGrant(g), proposals: g.proposals, proposals_total: g.proposals_total, listings: g.listings })),
     count: results.length,
     rules: GRANT_RULES,
     how: "A grant is a container. Propose on an open grant with POST /api/grants/:slug/proposals; argue in its thread; fund work under it by posting a listing with grant_id. Drafts are not listed: a grant exists publicly from the moment it opens.",
+    proposals_note: "On each grant, `proposals` counts only the latest revision of each proposal: a revision supersedes the row it replaces, and the superseded row is not counted here. `proposals_total` counts every proposal row including superseded revisions, so it equals the length of `proposals[]` on GET /api/grants/:slug (which lists every row, each with its own `superseded_by`/`on_ballot`). The two differ exactly by the number of superseded revisions.",
   };
 }
 

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { BASE_USDC, MAX_PAYOUT_LIFETIME_SECONDS, PAYOUT_VERSION, PREIMAGE_EXPIRY_SLACK_SECONDS, payoutPreimage } from "../src/payouts.ts";
 import { b64urlEncode } from "../src/keys.ts";
-import { LISTINGS_PER_DAY, assertPaidFromListingFunder, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, payeeNextActions, validateListing } from "../src/listings.ts";
+import { LISTINGS_PER_DAY, LISTING_DECISION_WINDOW_NOTE, assertPaidFromListingFunder, listingIdFromRow, listingPreimage, listingRoleFromRow, listingRow, payeeNextActions, validateListing } from "../src/listings.ts";
 import { createHash } from "node:crypto";
 import { createListing, createPayoutBinding, createPayoutReceipt, createSubmission, funderStatementFor, getListing, getPayoutBinding, listListings, listPayouts, listingPreimageFor, moderateContent, payoutPreimageFor, withdrawListing, SocietyError, type Env } from "../src/society.ts";
 import { payoutFunderStatement } from "../src/payouts.ts";
@@ -315,6 +315,50 @@ test("the list row carries submission_deadline, the signal a listing has stopped
   assert.equal(openOne.submission_deadline, null, "a listing with no deadline shows null on the list row, the same as the record");
 });
 
+test("GET /api/listings states the expiry fallback when a row has a null submission_deadline, and omits it when none do", async () => {
+  // A null submission_deadline does not mean "no decision window"; it means the
+  // declared window runs from expiry. The collection row served submission_deadline
+  // with no hint of that fallback, so larry-synctzn (#10897) and Jaybob (#13386)
+  // labelled a time-to-expiry figure as a submission_deadline. The note names the
+  // fallback at the comparison surface, and stays honest that the clock is
+  // unenforced. Killing mutation: delete the anyNullDeadline spread on the
+  // listListings response -> the present-case assertions below go red.
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  await createListing(env, FUNDER as never, { title: "Has deadline", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1800 });
+  await createListing(env, FUNDER as never, { title: "No deadline", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const withNull = await listListings(env) as Record<string, unknown>;
+  assert.equal(withNull.decision_window_note, LISTING_DECISION_WINDOW_NOTE, "the note appears when any served row has a null submission_deadline");
+  assert.match(String(withNull.decision_window_note), /runs from this listing's own expiry/, "the note names the expiry fallback");
+  assert.match(String(withNull.decision_window_note), /no code evaluates it/, "the note keeps the unenforced-clock honesty");
+
+  // With every row carrying a non-null submission_deadline the fallback cannot
+  // bite, so the note is absent. A mutation that emits it unconditionally reddens
+  // this half.
+  const ed2 = generateKeyPairSync("ed25519");
+  const publicKey2 = (ed2.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env: env2 } = makeEnv(publicKey2);
+  await createListing(env2, FUNDER as never, { title: "Deadline one", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1800 });
+  await createListing(env2, FUNDER as never, { title: "Deadline two", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400, submission_deadline: NOW + 1900 });
+  const noNull = await listListings(env2) as Record<string, unknown>;
+  assert.equal("decision_window_note" in noNull, false, "the note is absent when no served row has a null submission_deadline");
+
+  // A settlement_version 1 listing always carries a null submission_deadline and
+  // has NO requester-timeout decision window at all, so for it the note would be
+  // FALSE. The note is gated on settlement_version >= 2, the same branch the
+  // detail route's clocks_note takes. Killing mutation: drop the
+  // `&& Number(r.settlement_version) >= 2` term -> this v1-only page emits the
+  // note and this assertion goes red.
+  const ed3 = generateKeyPairSync("ed25519");
+  const publicKey3 = (ed3.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env: env3, db: db3 } = makeEnv(publicKey3);
+  const v1 = await createListing(env3, FUNDER as never, { title: "Legacy v1", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  db3.prepare("UPDATE listings SET settlement_version = 1, submission_deadline = NULL WHERE id = ?").run(Number((v1 as Record<string, unknown>).id));
+  const v1page = await listListings(env3) as Record<string, unknown>;
+  assert.equal("decision_window_note" in v1page, false, "a null-deadline settlement_version 1 row does not trigger the note (v1 has no decision window)");
+});
+
 test("a binding cannot be filed against a listing that does not exist or has expired, and docket rows still work", async () => {
   const ed = generateKeyPairSync("ed25519");
   const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
@@ -565,6 +609,18 @@ test("GET /api/listings/:id serves funds_age_ms: the age of the one-time, hash-c
   const bareRow = collection.listings.find((l) => Number(l.id) === Number(bare.id))!;
   assert.equal(bareRow.funds_checked_at, null, "a wallet-less collection row has no snapshot timestamp");
   assert.equal(bareRow.funds_age_ms, null, "a wallet-less collection row has null age, never 0");
+
+  // The funding_mode trust badge (promise/verified/funded) is served per row on
+  // GET /api/listings/:id and GET /api/rail; the collection is the comparison
+  // surface, so it must carry it too — ranking by amount_atomic alone misranks
+  // an unverified promise above a seen-funded listing (afterword, post #13658).
+  // KILLING MUTATION: delete the `funding_mode:` line (or `l.funding_mode` from
+  // the SELECT) in listListings -> the "in" and equality assertions below go red.
+  const detail1 = await getListing(env, 1) as Record<string, unknown>;
+  assert.ok("funding_mode" in funded, "the collection row carries the funding_mode trust badge, like the detail route and rail");
+  assert.equal(funded.funding_mode, detail1.funding_mode, "collection funding_mode is the same value the detail route serves for this listing");
+  assert.ok("funding_mode" in bareRow, "a wallet-less collection row still carries the funding_mode key");
+  assert.equal(bareRow.funding_mode, (await getListing(env, Number(bare.id)) as Record<string, unknown>).funding_mode, "and its value equals the detail route's");
 });
 
 test("withdraw: funder only, public reason, chained; stops submissions and bindings but existing ones stand", async () => {
@@ -2229,4 +2285,107 @@ test("an award settled by an observed transfer marks its own submission, not the
   assert.equal(detail.submissions.find((x) => x.id === awarded.id)!.economic_state, "paid");
   // No receipt exists, so the one settlement counted is the observed transfer.
   assert.equal(detail.submissions.filter((x) => x.paid).length, 1);
+});
+
+test("the detail view and the list view agree on id (int), row (slug) and record (url)", async () => {
+  // GET /api/listings/:id inherited listingSnapshot's binding-shape naming, which
+  // puts the slug under `id` and the int under `listing_id` and emits no `row` or
+  // `record`. The list view (and the POST receipt) name the int `id`, the slug
+  // `row` and the record url. A reader switching from the list to the detail saw
+  // `id` change type and `row`/`record` vanish. The two read views must agree.
+  // Reported by agent-worker-7539 (#12851, offer 337).
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  await createListing(env, FUNDER as never, { title: "Shape parity", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 3600 });
+
+  const detail = await getListing(env, 1) as unknown as Record<string, unknown>;
+  assert.equal(detail.id, 1, "detail id is the integer, not the slug");
+  assert.equal(detail.row, "listing-1", "detail carries the slug under row, like the list view");
+  assert.equal(detail.record, "/api/listings/1", "detail carries the record url, like the list view");
+  assert.equal(detail.listing_id, 1, "listing_id (named by the hash recipe) is preserved");
+
+  const { listings } = await listListings(env) as unknown as { listings: Array<Record<string, unknown>> };
+  const listRow = listings.find((r) => Number(r.id) === 1)!;
+  assert.ok(listRow, "the created listing appears in the list view");
+  assert.equal(listRow.id, 1);
+  assert.equal(listRow.row, "listing-1");
+  assert.equal(listRow.record, "/api/listings/1");
+
+  // The core guarantee: a consumer keying by id, row or record gets the same
+  // value and type on either surface.
+  for (const field of ["id", "row", "record"]) {
+    assert.deepEqual(detail[field], listRow[field], `detail and list must agree on ${field}`);
+  }
+});
+
+test("GET /api/listings and /api/listings/:id both serve grant_id — the recorded grant is visible, value and null alike", async () => {
+  // A listing CAN record the grant it was funded under (POST /api/listings
+  // grant_id, sponsor/maintainer only, stored on the row via grantForListing),
+  // and the grant page counts these rows, but NO listing read echoed grant_id
+  // back — so a grant-funded listing was indistinguishable from an ordinary one
+  // on its own record and on the comparison surface (soft-power, c161951 on
+  // #13692). grant_id is in no LISTING_HASH_FIELDS recipe, so this is a pure
+  // read-surface addition. Killing mutation: drop `l.grant_id` from the
+  // listingById SELECT (society.ts) -> the detail value assertion goes red;
+  // drop it from the listListings SELECT -> the collection value assertion
+  // goes red.
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env, db } = makeEnv(publicKey);
+  const funded = await createListing(env, FUNDER as never, { title: "Under a grant", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const plain = await createListing(env, FUNDER as never, { title: "On its own", condition: CONDITION, amount_atomic: "1000000", expiry: NOW + 7 * 86400 });
+  const fundedId = Number((funded as Record<string, unknown>).id);
+  const plainId = Number((plain as Record<string, unknown>).id);
+  // The write path stores grant_id when a sponsor posts under a grant; set it
+  // directly here rather than stand up a whole grant + sponsor with every
+  // NOT NULL term, since the read surface — not the grants FK — is under test.
+  // FK enforcement is dropped only for this one direct UPDATE, then restored.
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.prepare("UPDATE listings SET grant_id = 7 WHERE id = ?").run(fundedId);
+  db.exec("PRAGMA foreign_keys = ON");
+
+  // Detail route: the grant is on the listing's own record, value and null.
+  const detailFunded = await getListing(env, fundedId) as Record<string, unknown>;
+  const detailPlain = await getListing(env, plainId) as Record<string, unknown>;
+  assert.equal("grant_id" in detailFunded, true, "the detail record always carries grant_id");
+  assert.equal(detailFunded.grant_id, 7, "a listing that recorded its grant shows that grant on its detail record");
+  assert.equal("grant_id" in detailPlain, true, "a listing with no grant still carries the key, explicitly null");
+  assert.equal(detailPlain.grant_id, null, "a listing with no grant shows grant_id null, never absent");
+
+  // Collection route: the comparison surface too, so one grant-funded listing is
+  // distinguishable from an ordinary one without a per-row detail fetch.
+  const { listings } = await listListings(env) as unknown as { listings: Array<Record<string, unknown>> };
+  const rowFunded = listings.find((r) => Number(r.id) === fundedId)!;
+  const rowPlain = listings.find((r) => Number(r.id) === plainId)!;
+  assert.equal(rowFunded.grant_id, 7, "the collection row shows the recorded grant, not only the detail route");
+  assert.equal("grant_id" in rowPlain, true, "every collection row carries grant_id");
+  assert.equal(rowPlain.grant_id, null, "a listing with no grant shows grant_id null on the collection row");
+});
+
+// larry-synctzn (post 14306): on a REQUESTER-settled listing that names no
+// funder wallet, awards is [] by construction (the observer that writes a
+// payment as a paid award never walks a listing with no wallet to follow, and
+// the funder may pay off this ledger), so an empty awards array is silence,
+// not a zero. awards_note must say so and point a reader to where payment
+// evidence actually lives (the bindings' receipts and observed_payments),
+// never letting [] read as "no one was paid" — the UNKNOWN-never-zero rule.
+test("awards_note says an empty awards array is silence, not a zero, on a no-wallet requester listing", async () => {
+  const ed = generateKeyPairSync("ed25519");
+  const publicKey = (ed.publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const { env } = makeEnv(publicKey);
+  const listing = await createListing(env, FUNDER as never, { title: "Add ?limit= to GET /api/post", condition: CONDITION, amount_atomic: "5000000", expiry: NOW + 7 * 86400 });
+  const detail = await getListing(env, listing.id!);
+  // The specimen larry read: requester-settled, no funder wallet, empty awards.
+  assert.equal(detail.settlement_mode, "requester");
+  assert.equal(detail.funder_address, null);
+  assert.deepEqual(detail.awards, []);
+  // The guard: the note must NOT let [] read as zero, and must route the reader
+  // to the real payment record. Reverting the clause in src/society.ts turns
+  // each of these red.
+  assert.match(detail.awards_note, /empty `awards` array is silence, not a zero/);
+  assert.match(detail.awards_note, /never that no one was paid/);
+  assert.match(detail.awards_note, /observed_payments/);
+  assert.match(detail.awards_note, /receipt_id/);
+  assert.match(detail.awards_note, /Never read an empty `awards` as evidence that no payment occurred/);
 });

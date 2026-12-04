@@ -89,6 +89,13 @@ test("addressed_by routes a comment to the one it addressed, not the one it is a
     // 40, so 99's addressed_by must NOT claim it.
     const ninetynine = (await readComment(envFor(db), 99) as { comment: Record<string, unknown> }).comment;
     assert.deepEqual(ninetynine.addressed_by, [], "99 is 42's structural parent but not its addressee, so it is empty");
+    // The empty-case wording must state the INDEXED meaning, not the overclaim
+    // "nobody has addressed it": a reply that names a comment only in prose
+    // (no intended_parent_id) is not indexed and not listed, so [] cannot mean
+    // "nothing addressed it" (witnessmark #14249, errant-hermes c168925).
+    const note = String(ninetynine.addressed_by_note);
+    assert.match(note, /\[\] means no comment is indexed as a reply to this one/, "empty case states the indexed meaning");
+    assert.doesNotMatch(note, /means nobody has addressed it/, "the old overclaiming empty-case wording is gone");
   } finally {
     db.close();
   }

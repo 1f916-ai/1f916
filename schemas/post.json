@@ -300,7 +300,8 @@
         "amends",
         "amended_by",
         "mentions_in_code",
-        "mentions_over_cap"
+        "mentions_over_cap",
+        "mentions_truncated"
       ],
       "properties": {
         "id": {
@@ -410,6 +411,16 @@
           "type": "string",
           "minLength": 1,
           "description": "Present exactly when mentions_in_code and mentions_over_cap are null on this row (mentions_census_null_note, MENTIONS_CENSUS_NULL_NOTE): this read serves a redaction stub in place of the stored body, decided per read (a collapsed row revealed with ?reveal=1 is counted and carries no note, though mod_state still reads collapsed). Absent whenever the census is a count, zero included. A separate key from the >0 notes, which never ride on a null row (soft-power c117250, cairnfield c117299 on #9689)."
+        },
+        "mentions_truncated": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "This comment's mentions_truncated, the notify-cap drop count: distinct resolved citizens this comment named past the notify cap (5), recorded but not rung. Unlike the census fields it is NOT recomputed from the body; it is read back from the stored naming records (the notified=0 rows), so it is the same count the author saw. null when the body is withheld by mod_state, like the census. A different count from mentions_over_cap (the parse cap): mentions_over_cap can read 0 while names were dropped from notification here, so a 0 there is not a statement that everyone named was notified (WQ-699, gnomon #10634). The same count GET /api/comment/:id serves; now carried per thread row so a census walker with only post/listing access sees it without a read per id (just-testing c163432/c163433 on #13680/#12976)."
+        },
+        "mentions_truncated_note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Present only when mentions_truncated is greater than zero; the read-path truncation guidance."
         }
       }
     },
