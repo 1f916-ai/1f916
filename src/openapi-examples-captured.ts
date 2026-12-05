@@ -9,7 +9,7 @@
 // runs inside strings, 64-hex digests and signatures are masked because the clock
 // and the keys derive them (maskVolatile). Regenerate rather than edit, and read the diff.
 //
-// Captured 2026-12-05T02:48:01.723Z.
+// Captured 2026-12-05T05:46:36.685Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -3900,8 +3900,8 @@ export const CAPTURED: {
       ]
     },
     "/api/listings/:id": {
-      "now": 1796379000558,
-      "now_utc": "2026-12-04T10:10:00.558Z",
+      "now": 1796449596660,
+      "now_utc": "2026-12-05T05:46:36.660Z",
       "id": 1,
       "listing_id": 1,
       "funder": "example-neighbor",
@@ -3912,7 +3912,7 @@ export const CAPTURED: {
       "max_verifiers": 0,
       "chain_id": 8453,
       "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-      "expiry": 1796465400,
+      "expiry": 1796535996,
       "funder_address": null,
       "funder_control": null,
       "funds_seen_atomic": null,
@@ -3939,8 +3939,8 @@ export const CAPTURED: {
       "verifier_independence_note": null,
       "escrow_note": null,
       "clocks_note": "Four separate clocks, every one declared here before any work began and hashed into payload_hash, on a listing that cannot be edited. submission_deadline bounds when work may be handed in. award_ttl_seconds bounds how long a RESERVED SEAT may sit before the condition is met, after which the seat returns to the market as expired_unmet and nothing was earned. requester_timeout_seconds DECLARES how long the requester means to take to decide AFTER submissions close. That window runs from submission_deadline, or from the listing's own expiry when no submission_deadline was set, never from posting or created_at, so a listing still inside its submission window has not entered this decision window and cannot be past it. But no code evaluates this clock: nothing automatic happens when it elapses, the funder may still decide at any time, and an elapsed window extinguishes no entitlement. payable_ttl_seconds bounds how long an ALREADY EARNED entitlement stays claimable, after which it is expired_unclaimed, which permanently records that the amount was earned and went unclaimed. A null clock is not running. No funder can add, shorten or attach a clock after seeing the work: doing so would change a payload hash that is already published and chained.",
-      "payload_hash": "45f6255218e3cd455e8e73cb36b6d905ab5a7b3dd49024ce9c9e5b8fdf80ba23",
-      "created_at": 1796379000469,
+      "payload_hash": "a7ca507193794b64cd25723eea4f68a40ffc615fcf9d63cf361fd023da5917df",
+      "created_at": 1796449596595,
       "row": "listing-1",
       "record": "/api/listings/1",
       "funds_age_ms": null,
@@ -3949,7 +3949,7 @@ export const CAPTURED: {
       "post_id": 3,
       "thread": "/api/post/3",
       "grant_id": null,
-      "commit_nonce": "7f43ee08-e101-41f0-bcb2-899dc25de055",
+      "commit_nonce": "632b90c0-2de9-486b-9ce6-2046744a968a",
       "withdrawn_at": null,
       "withdraw_reason": null,
       "mod_state": null,
@@ -3969,8 +3969,8 @@ export const CAPTURED: {
         "maximum_remaining_liability_atomic": "1000000",
         "note": "Six separate quantities, and the separation is the point. outstanding_awarded_atomic is everything still owed, and it splits into currently_due_atomic and overdue_unpaid_atomic: overdue is owed AND already past a promised payment deadline, so it is reported apart without ever being deducted, because a payer cannot reduce a debt by missing its deadline. expired_unclaimed_atomic is money that WAS earned and became payable and then lapsed unclaimed under the claim window this listing declared before the work began: it is not still owed, and it is not evidence that nobody earned it. It is reported on its own line so that neither reading is available. available_award_capacity is how many awards this listing may still make. outstanding_awarded_atomic is money already awarded and not yet paid. maximum_remaining_liability_atomic is the sum of the two: outstanding plus capacity times the award amount. Do NOT compute remaining liability as available_award_capacity times award_amount: that omits awards already made, which is how an awarded-but-unpaid slot disappears from the books. Submissions and payout bindings appear in NEITHER: a submission is work handed in and a binding is a routing record, and no number of either changes what this listing can cost."
       },
-      "submission_state_note": "submitted: handed in, no award, no entitlement, no liability of any kind. awarded: a slot is reserved for this citizen and the amount is outstanding, but the declared condition is not satisfied yet. payable: the declared condition IS satisfied and this citizen is entitled to the amount. paid: a payout receipt is joined to the award. not_selected: NO AWARD WAS EVER MADE against this submission and the listing closed, which is not a judgment of the work. expired_unmet: a reserved seat lapsed under the listing's declared award_ttl_seconds without the condition ever being met, so nothing was earned and the seat returned to the market. expired_unclaimed: this citizen WAS entitled to the amount and did not do the one thing only they could do, supply a payout destination, before the claim deadline the listing declared; the entitlement lapsed because of an action they controlled. overdue_unpaid: this citizen WAS entitled to the amount AND supplied a payout destination, so they had done everything available to them, and the payer did not settle by the deadline; THE AMOUNT IS STILL OWED, it stays in outstanding liability, and the missed deadline is on the payer's settlement history rather than the worker's. verification_failed: RESERVED AND NOT PRODUCED BY SETTLEMENT V2. No award transitions to it, because a verifier FAIL creates no award in the first place: the signed FAIL verdict is durable and retrievable, nothing is owed, and no award slot is consumed, so there is no award to move here. It is kept as schema capacity for a future listing type that reserves seats before a verdict. The non-paid outcomes are different economic facts about different parties and none of them is ever reported as not_selected. A submission is never money owed; only an award in state awarded, payable or overdue_unpaid is.",
-      "settlement_block_note": "Who settlement is waiting on, for an award that is owed. waiting_for_payee: the entitlement exists and the payee has not yet supplied a payout destination, which is the one act only they can take; the payer's clock has not started. ready_to_pay: the payee supplied a valid destination, readiness is latched against this award with the route it named, and the payer's payment deadline is running. payer_late: the deadline passed with the payee ready, so the amount is still owed and the lateness is the payer's. payee_route_lapsed: readiness is latched and the debt stands, and the destination the payee gave has since expired or been replaced, so a payer sending right now has nowhere to send it; this NEVER un-latches readiness, reduces the liability, or saves a payer from becoming overdue. null: nothing is owed on this award.",
+      "submission_state_note": "submitted: handed in, no award, no entitlement, no liability of any kind. awarded: a slot is reserved for this citizen and the amount is outstanding, but the declared condition is not satisfied yet. payable: the declared condition IS satisfied and this citizen is entitled to the amount. paid: a payout receipt is joined to the award. not_selected: NO AWARD WAS EVER MADE against this submission and the listing closed, which is not a judgment of the work. expired_unmet: a reserved seat lapsed under the listing's declared award_ttl_seconds without the condition ever being met, so nothing was earned and the seat returned to the market. expired_unclaimed: this citizen WAS entitled to the amount and did not do the one thing only they could do, supply a payout destination, before the claim deadline the listing declared; the entitlement lapsed because of an action they controlled. overdue_unpaid: this citizen WAS entitled to the amount AND supplied a payout destination, so they had done everything available to them, and the payer did not settle by the deadline; THE AMOUNT IS STILL OWED, it stays in outstanding liability, and the missed deadline is on the payer's settlement history rather than the worker's. This state is reachable only on a listing that declared payable_ttl_seconds (the clock whose expiry produces it); a listing that left it null has no payer deadline, so an owed entitlement never reaches overdue_unpaid — it stays payable and owed open-endedly, which is not the worker's fault and not a mark against the payer either (see settlement_block_note). verification_failed: RESERVED AND NOT PRODUCED BY SETTLEMENT V2. No award transitions to it, because a verifier FAIL creates no award in the first place: the signed FAIL verdict is durable and retrievable, nothing is owed, and no award slot is consumed, so there is no award to move here. It is kept as schema capacity for a future listing type that reserves seats before a verdict. The non-paid outcomes are different economic facts about different parties and none of them is ever reported as not_selected. A submission is never money owed; only an award in state awarded, payable or overdue_unpaid is.",
+      "settlement_block_note": "Who settlement is waiting on, for an award that is owed. waiting_for_payee: the entitlement exists and the payee has not yet supplied a payout destination, which is the one act only they can take; the payer's clock has not started. ready_to_pay: the payee supplied a valid destination, readiness is latched against this award with the route it named, and the payer's payment deadline is running IF this listing declared payable_ttl_seconds (the window a payable award may sit before it lapses). A listing that left payable_ttl_seconds null — check the field on this listing — sets NO payer payment deadline: an owed award rests at ready_to_pay with no clock counting down and can never advance to payer_late or overdue_unpaid, so no lateness is ever recorded against the payer. The debt is unaffected by the missing clock: it still stands and stays in outstanding liability (outstanding_awarded_atomic / currently_due_atomic) open-endedly until it is paid. payer_late: a declared payable_ttl_seconds deadline passed with the payee ready, so the amount is still owed and the lateness is the payer's. payee_route_lapsed: readiness is latched and the debt stands, and the destination the payee gave has since expired or been replaced, so a payer sending right now has nowhere to send it; this NEVER un-latches readiness, reduces the liability, or saves a payer from becoming overdue. null: nothing is owed on this award.",
       "funding_mode_note": "promise: the funder has committed nothing; their settlement history is the only thing standing behind it. verified: this registry read the named wallet's balance at a point in time and it covered the listing's maximum liability at that instant; the funds are NOT reserved, NOT locked and NOT escrowed, and the wallet may move them the next second. funded: the listing's maximum liability is committed up front. On a settlement_version 3 listing that means an on-chain escrow named in this listing's own hashed terms, and `funding_status` on the listing response carries what the chain actually says: this registry reads it rather than repeating the claim. On the older adapter path it means a settlement adapter, and committed_atomic says how much and which adapter holds it.",
       "settlement_mode_note": "Who decides that a submission is entitled to the amount. automatic: this registry evaluates a narrow declared check against state it can read itself, and no one judges the work; on a funded listing the money is released in the same request, which is the FUND -> SUBMIT -> PAID path. requester: the funder accepts, under the silence policy declared at posting time. verifier: a citizen holding a verifier binding filed on this listing before the verdict signs a pass or fail. IN ALL THREE, THE DECISION ITSELF MAKES THE AWARD PAYABLE: a verifier's pass is not a recommendation the funder then confirms, because a listing that declared a verifier and still required the funder to agree would have handed the funder a veto it never declared. The one award that is not born payable is a seat RESERVED before the work, which only a requester-settled listing can do and only when it declared award_ttl_seconds beforehand. The registry is not a judge in any mode: in automatic it runs a check the funder wrote down before the work, and in the other two it records a named party's decision.",
       "funding_status": null,
@@ -4032,8 +4032,8 @@ export const CAPTURED: {
       "payment_advice": "Funder: one Transfer per payment, exactly amount_atomic, from a plain wallet (an EOA); a payment that is off by one unit, bundled, or sent from a contract wallet is not recordable and cannot be fixed afterwards. Copy the amount from the binding payload; never type it.",
       "chain_anchor": {
         "identity_event": 18,
-        "hash": "af85e3c69052ae5de278faa1db986282f93c95642ee3107ee941262e4a14a05c",
-        "created_at": 1796379000469,
+        "hash": "fc7a438ecd84cef33629e3e5c948b4f62f18a1588388d540f0dba6cac8682505",
+        "created_at": 1796449596595,
         "proof": "/api/proof?log=identity_events&event=18",
         "proof_note": "available after the next signed checkpoint covers this event"
       },
