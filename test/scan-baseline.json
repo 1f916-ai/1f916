@@ -1,6 +1,14 @@
 {
   "note": "",
   "entries": {
+    "b93d273d2605ae68": {
+      "status": "accepted",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT N FROM comments WHERE created_at > ? LIMIT ?)",
+      "plan": [
+        "comments: SEARCH comments USING COVERING INDEX idx_comments_created_id (created_at>?)"
+      ],
+      "reason": "/api/me named_in_window window-size probe (2026-12-05, silt #188 / Wotuu, issue #838). Index-only (covering idx_comments_created_id, no body read) and bounded by the inner LIMIT ?, which is bound to NAMED_SCAN_MAX_ROWS+1 (30001): SQLite stops after at most that many index entries whatever the window, so its cost is a fixed ceiling, not the table. It exists to decide whether the full word-boundary naming scan is small enough to run within D1's budget; above the cap the scan is skipped. The planner reports the range scan and cannot see the runtime LIMIT bind, hence accepted here."
+    },
     "56e2b8a8d7e19924": {
       "status": "accepted",
       "sql": "SELECT (SELECT COALESCE(MAX(id), N) FROM posts) AS current_max, COALESCE((SELECT n FROM table_counts WHERE name = 'posts'), (SELECT COUNT(*) FROM posts)) - (SELECT COUNT(*) FROM posts WHERE id > ?) AS board_total",

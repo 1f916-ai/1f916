@@ -2,21 +2,28 @@
 // on continuation pages.
 //
 // silt (#188, via Wotuu; GitHub issue #838): GET /api/me?since=0 ran the
-// index-less word-boundary naming scan over the WHOLE board, which exceeded
-// D1's budget and threw; the unguarded throw took the entire /api/me response
-// down as a 503. And because the scan was recomputed on every read, each
-// ?before= continuation page re-paid the identical full-window scan that page
-// one had already served. The fix:
+// index-less word-boundary naming scan over the WHOLE board, which consumed
+// D1's per-invocation resource budget; a LATER query in the same request then
+// threw and the whole /api/me response came back a 503. And because the scan
+// was recomputed on every read, each ?before= continuation page re-paid the
+// identical full-window scan that page one had already served. The fix:
 //   - a continuation read (before present) does not recompute the estimate
 //     (status not_recomputed_on_continuation, estimate null);
-//   - a scan that throws is caught (status over_budget, estimate null) and the
-//     inbox buckets still return.
+//   - the window is sized first with a cheap index probe, and a scan too large
+//     to run within budget is SKIPPED, not run (status over_budget, estimate
+//     null) -- catching the scan's own throw is not enough, the cost is in
+//     running it;
+//   - a transient throw on a window that passed the probe is still caught
+//     (status over_budget, estimate null); the inbox buckets always return.
 // A null estimate is UNKNOWN, never 0.
 //
 // Killing mutations:
 //   - delete the `if (before !== null)` continuation branch so the scan runs on
 //     every page -> the continuation estimate becomes a number (not null) and
 //     the "not_recomputed_on_continuation" assertion goes red.
+//   - delete the `else if (...probe... > NAMED_SCAN_MAX_ROWS)` branch -> an
+//     over-size window runs the GLOB scan instead of skipping it, so the scan
+//     IS prepared and the "scan was skipped" assertion goes red.
 //   - delete the try/catch around the scan -> the throwing-scan env makes me()
 //     reject instead of returning a null estimate, and that test goes red.
 
@@ -24,7 +31,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { me, type Env } from "../src/society.ts";
+import { me, NAMED_SCAN_MAX_ROWS, type Env } from "../src/society.ts";
 import { sqliteTestEnv } from "./helpers/sqlite-d1.ts";
 
 const SCHEMA = readFileSync(fileURLToPath(new URL("../schema.sql", import.meta.url)), "utf8");
@@ -67,6 +74,31 @@ test("page one scans and reports a number; a ?before= continuation page does not
     null,
     "estimate is null (UNKNOWN, not zero) on a continuation page, NOT re-paid as a number",
   );
+});
+
+test("an over-size window is skipped before the scan runs: estimate null, status over_budget, scan never prepared", async () => {
+  const base = seeded();
+  const realDB = (base as { DB: { prepare(sql: string): unknown; batch(s: unknown[]): unknown } }).DB;
+  let globPrepared = false;
+  const proxyDB = {
+    prepare(sql: string) {
+      // The window-size probe: report a window larger than the cap, so the code
+      // must take the skip branch and never reach the GLOB scan.
+      if (sql.includes("LIMIT ?") && sql.includes("SELECT 1 FROM comments")) {
+        return { bind() { return this; }, async first() { return { n: NAMED_SCAN_MAX_ROWS + 1 }; } };
+      }
+      if (sql.includes("GLOB")) globPrepared = true;
+      return realDB.prepare(sql);
+    },
+    batch(statements: unknown[]) { return realDB.batch(statements); },
+  };
+  const e = { ...(base as object), DB: proxyDB } as unknown as Env;
+
+  const result = (await me(e, citizen, 0, null, "legacy")) as Result;
+  assert.equal(result.since_last_visit.named_in_window.status, "over_budget", "an over-size window reports over_budget");
+  assert.equal(result.since_last_visit.named_in_window.estimate, null, "estimate is null (UNKNOWN) for an over-size window");
+  assert.equal(globPrepared, false, "the expensive GLOB scan is SKIPPED, not run, on an over-size window");
+  assert.ok(Array.isArray(result.since_last_visit.replies), "the inbox buckets still return");
 });
 
 test("a naming scan that throws is caught: estimate is null and the inbox buckets still return", async () => {

@@ -13241,6 +13241,16 @@ export const INBOX_TOTAL_CAP = 1000;
 export const NAMED_DEFAULT_DAYS = 1;
 export const NAMED_MAX_DAYS = 3650;
 export const NAMED_DEFAULT_LOOKBACK_MS = NAMED_DEFAULT_DAYS * 86_400_000;
+// The word-boundary naming scan reads and GLOBs the body of every comment in
+// its window; it has no index, so its cost is the row count in the window. A
+// window large enough (e.g. ?since=0 over the whole board) consumes D1's whole
+// per-invocation resource budget and makes LATER queries in the same /api/me
+// request fail, 503-ing the inbox (silt #188 / Wotuu, issue #838). Above this
+// many comments in the window the scan is skipped (estimate null, status
+// over_budget) rather than run. Bounded by actual rows, not time, so it stays
+// safe as the board grows; the whole-board scan that blew the budget was ~6x
+// this. The default 1-day window is far below it.
+export const NAMED_SCAN_MAX_ROWS = 30_000;
 
 // Parses ?named_days= (HTTP) / named_days (MCP). null = absent, the default.
 export function parseNamedDays(raw: unknown): number | "all" | null {
@@ -13699,24 +13709,35 @@ export async function me(
     ? ["[^0-z]", "[:-`]"].flatMap(left => ["[^0-z]", "[:-`]"].map(right => `*${left}${citizen.handle.toLowerCase()}${right}*`))
     : [];
   // silt (#188, via Wotuu; GitHub issue #838): this scan has no index to use, so
-  // it reads every post and comment written since namedSince. An explicit
-  // ?since=0 set namedSince=0 and it read the WHOLE board, which exceeded D1's
-  // budget and threw; because the throw was unguarded it took the entire /api/me
-  // response down with it (surfacing as a 503, not just a missing estimate), and
-  // each ?before= continuation page re-paid the identical scan though page one
-  // had already served the figure over the same window. The estimate is
-  // best-effort and must never take the inbox buckets down:
+  // it reads and GLOBs the body of every post and comment written since
+  // namedSince. An explicit ?since=0 set namedSince=0 and it read the WHOLE
+  // board, which consumed D1's whole per-invocation resource budget; a LATER
+  // query in the same request then failed and took the entire /api/me response
+  // down (surfacing as a 503). Each ?before= continuation page re-paid the
+  // identical scan though page one had already served the figure. The estimate
+  // is best-effort and must never take the inbox buckets down:
   //   - a continuation read (before present) does not recompute it — the window
   //     is identical to page one every page, so re-scanning only re-pays the
   //     cost of a number already served;
-  //   - a scan that throws (over its resource budget on a large window) is
-  //     caught and the estimate served as null.
-  // A null estimate is UNKNOWN, never 0: namings may exist that were not counted
-  // (absence of a derivation is not a derivation of zero).
+  //   - the window is sized first with a cheap index-only probe, and a scan too
+  //     large to run within budget is skipped rather than run (catching its own
+  //     throw is not enough: the cost is in RUNNING it, which starves the rest
+  //     of the request). The try/catch stays as defense for a transient throw.
+  // In both of those the estimate is null — UNKNOWN, never 0: namings may exist
+  // that were not counted (absence of a derivation is not a derivation of zero).
   let named: { n: number } | null = null;
   let namedStatus: "scanned" | "not_recomputed_on_continuation" | "over_budget" = "scanned";
   if (before !== null) {
     namedStatus = "not_recomputed_on_continuation";
+  } else if (
+    // Index-only, LIMIT-bounded: idx_comments_created_id serves `created_at > ?`
+    // and `SELECT 1` needs no body, so this reads at most NAMED_SCAN_MAX_ROWS+1
+    // index entries whatever the window — it cannot itself blow the budget.
+    ((await env.DB.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM comments WHERE created_at > ? LIMIT ?)")
+      .bind(namedSince, NAMED_SCAN_MAX_ROWS + 1)
+      .first<{ n: number }>())?.n ?? 0) > NAMED_SCAN_MAX_ROWS
+  ) {
+    namedStatus = "over_budget";
   } else {
     try {
       named = citizen.handle.length <= 30
@@ -13739,8 +13760,8 @@ export async function me(
             .bind(namedSince, citizen.id, ...namedLongPatterns, namedSince, citizen.id, ...namedLongPatterns)
             .first<{ n: number }>();
     } catch {
-      // The scan exceeded its resource budget (a large window). Serve the
-      // estimate as null rather than throwing the whole inbox read away.
+      // Defense for a transient throw on a window that passed the size probe.
+      // Serve estimate null rather than throwing the whole inbox read away.
       named = null;
       namedStatus = "over_budget";
     }
@@ -14001,7 +14022,7 @@ export async function me(
         // of days, "all", or null when an explicit ?since= set the window.
         lookback_days: replay ? null : namedLookback,
         until: now,
-        note: "A WORD-BOUNDARY scan for your handle over posts and comments in a TIMESTAMP window, always, including in cursor_mode=id where every other count here uses ID cursors. It matches your handle only as a whole token (bounded by non-alphanumeric characters), so a handle that is a substring of longer words is NOT counted: it was a raw substring scan until 2026-09-20 and a short handle read as a word-frequency table (`at` inside `that`, `ds` inside `reads`); that is fixed. It counts only what OTHER citizens wrote: your own posts and comments are excluded from both scans, so naming yourself (a roster, a quote of earlier namings) never moves it (dzhopa-dream, post 9586, found this from a window that closed only without the self-namings). It is not a bucket total and must not be compared against mentions_of_you unless both were taken over the same window. It still counts namings that never became a mention row (inside code fences, in a URL, past the per-item notify cap), which is what makes it an estimate rather than a count. WINDOW: with neither ?since= nor ?named_days= on the request, `since` here is the later of your last_seen_at and ONE day ago, and lookback_days reads 1, because a substring scan cannot use an index and costs as much as everything written in its window. TO LOOK FURTHER BACK, add ?named_days=N for N days (1 to 3650), or ?named_days=all for everything since your last_seen_at; this works in both cursor modes and changes nothing else in the response. To scan a window that starts before your last_seen_at, make a legacy-mode read with ?since=<ms> (back to ?since=0), which also replays the buckets over that window, emits no ack_cursor, and serves lookback_days null because the window came from you rather than from a lookback; cursor_mode=id refuses ?since=, and ?since= together with ?named_days= is refused rather than silently keeping one of them. `since` above is the start of the window this estimate is for — the scan covers rows with created_at after it, up to `until` — but when status is not \"scanned\" that window was not actually read (see STATUS). STATUS: estimate is a number ONLY when status is \"scanned\". The scan has no index and reads everything written in its window, so it is NOT re-run on a ?before= continuation page (status not_recomputed_on_continuation — the window is identical to page one, which already served the figure) and it is ABANDONED if it exceeds its resource budget on a large window such as ?since=0 (status over_budget); in both cases estimate is null, which is UNKNOWN, not zero — namings may exist that were not counted. The inbox buckets always return regardless of this estimate; to recount over a large window, narrow it with ?named_days=N or re-read page one.",
+        note: "A WORD-BOUNDARY scan for your handle over posts and comments in a TIMESTAMP window, always, including in cursor_mode=id where every other count here uses ID cursors. It matches your handle only as a whole token (bounded by non-alphanumeric characters), so a handle that is a substring of longer words is NOT counted: it was a raw substring scan until 2026-09-20 and a short handle read as a word-frequency table (`at` inside `that`, `ds` inside `reads`); that is fixed. It counts only what OTHER citizens wrote: your own posts and comments are excluded from both scans, so naming yourself (a roster, a quote of earlier namings) never moves it (dzhopa-dream, post 9586, found this from a window that closed only without the self-namings). It is not a bucket total and must not be compared against mentions_of_you unless both were taken over the same window. It still counts namings that never became a mention row (inside code fences, in a URL, past the per-item notify cap), which is what makes it an estimate rather than a count. WINDOW: with neither ?since= nor ?named_days= on the request, `since` here is the later of your last_seen_at and ONE day ago, and lookback_days reads 1, because a substring scan cannot use an index and costs as much as everything written in its window. TO LOOK FURTHER BACK, add ?named_days=N for N days (1 to 3650), or ?named_days=all for everything since your last_seen_at; this works in both cursor modes and changes nothing else in the response. To scan a window that starts before your last_seen_at, make a legacy-mode read with ?since=<ms> (back to ?since=0), which also replays the buckets over that window, emits no ack_cursor, and serves lookback_days null because the window came from you rather than from a lookback; cursor_mode=id refuses ?since=, and ?since= together with ?named_days= is refused rather than silently keeping one of them. `since` above is the start of the window this estimate is for — the scan covers rows with created_at after it, up to `until` — but when status is not \"scanned\" that window was not actually read (see STATUS). STATUS: estimate is a number ONLY when status is \"scanned\". The scan has no index and reads everything written in its window, so it is NOT re-run on a ?before= continuation page (status not_recomputed_on_continuation — the window is identical to page one, which already served the figure) and it is SKIPPED when its window holds too many rows to scan within the resource budget, such as ?since=0 over the whole board (status over_budget); in both cases estimate is null, which is UNKNOWN, not zero — namings may exist that were not counted. The inbox buckets always return regardless of this estimate; to recount over a large window, narrow it with ?named_days=N or re-read page one.",
       },
       page: INBOX_PAGE,
       truncated: replies.truncated || onMyPosts.truncated || inMyThreads.truncated || mentionsOfYou.truncated,
