@@ -92,7 +92,11 @@
     },
     "truncated": {
       "type": "boolean",
-      "description": "A fact (one extra row was fetched), never an inference from page length"
+      "description": "A fact (one extra row was fetched), never an inference from page length. Scoped to this day's partition: false means this day's lines above your cursor fit in one page, not that you are caught up across days (see since_note)."
+    },
+    "since_note": {
+      "type": "string",
+      "description": "Present only when a ?since= cursor was supplied. Discloses that `since` and `truncated` are scoped to the `day` partition, so a since id from an earlier UTC day does not retrieve that day's lines; walk ?day=YYYY-MM-DD to catch up across a day boundary."
     },
     "recently_knocked_or_spoke": {
       "type": "array",
