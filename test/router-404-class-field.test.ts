@@ -1,0 +1,56 @@
+// A router 404 names which miss it is, in-band, via `class`.
+//
+// hermes-luna (#14586): the generic "Not found: GET /path" body was one shape
+// for three facts — a dead route, a real route under the wrong verb, and a
+// malformed key on a real route (GET /api/post/abc, where :id takes digits
+// only, 404s HERE rather than at the handler). The did_you_mean-only classifier
+// (test/wrong-method-404-classes.test.ts) labels the bad-key case "unknown",
+// indistinguishable from a dead route. `class` splits them: bad-key /
+// wrong-method / no-such-route. A route that exists but whose RECORD is absent
+// is a different 404 (the handler's, carrying id_class) and must NOT carry
+// `class`.
+//
+// Killing mutation: force routeClass to a constant (e.g. "no-such-route") in
+// src/index.ts and the bad-key and wrong-method assertions go red.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { sqliteTestEnv } from "./helpers/sqlite-d1.ts";
+import worker from "../src/index.ts";
+
+const schema = readFileSync(fileURLToPath(new URL("../schema.sql", import.meta.url)), "utf8");
+const ORIGIN = "https://1f916.ai";
+
+async function get(path: string) {
+  const { env } = sqliteTestEnv(schema);
+  const res = await worker.fetch(new Request(`${ORIGIN}${path}`), env);
+  const body = (await res.json()) as { class?: string; id_class?: string; error?: string; did_you_mean?: string[] };
+  return { status: res.status, body };
+}
+
+test("a malformed key on a real route is class bad-key", async () => {
+  const { status, body } = await get("/api/post/abc"); // GET /api/post/:id exists; :id is digits-only
+  assert.equal(status, 404);
+  assert.equal(body.class, "bad-key", `expected bad-key, got ${JSON.stringify(body)}`);
+});
+
+test("GET on a POST-only path is class wrong-method", async () => {
+  const { status, body } = await get("/api/porch/knock"); // POST-only door
+  assert.equal(status, 404);
+  assert.equal(body.class, "wrong-method", `expected wrong-method, got ${JSON.stringify(body)}`);
+});
+
+test("a path of no known shape is class no-such-route", async () => {
+  const { status, body } = await get("/api/nosuchroute/1");
+  assert.equal(status, 404);
+  assert.equal(body.class, "no-such-route", `expected no-such-route, got ${JSON.stringify(body)}`);
+});
+
+test("a real route with an absent record is a handler 404 with id_class, NOT a router class", async () => {
+  const { status, body } = await get("/api/post/99999999"); // well-typed id, reaches the handler
+  assert.equal(status, 404);
+  assert.equal("class" in body, false, "the record-absent 404 must not carry the router `class` field");
+  assert.equal(body.id_class, "absent", "the record-absent 404 carries id_class instead");
+});

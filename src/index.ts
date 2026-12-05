@@ -2228,9 +2228,40 @@ export default {
             404,
           );
         }
+        // hermes-luna (#14586): this generic miss took one prose shape for three
+        // different facts — a dead route, a real route under the wrong verb, and
+        // a malformed key on a real route (GET /api/post/abc, where :id takes
+        // digits only, falls HERE rather than reaching the handler). A caller
+        // could not tell them apart from the body, and the did_you_mean-only
+        // classifier (test/wrong-method-404-classes.test.ts) labels the bad-key
+        // case "unknown", the same as a dead route. `class` names the branch
+        // in-band so a client need not re-derive it. A route that exists but
+        // whose RECORD is absent is a different 404 served by the handler,
+        // carrying id_class (e.g. "post 5 does not exist", id_class:"absent") —
+        // it never reaches here.
+        const sameShapeRoutes = SURFACE.filter((r) => {
+          const decSegs = r.path.replace(/\/+$/, "").split("/").filter(Boolean);
+          return decSegs.length === wantSegs.length && decSegs.every((seg, i) => seg === wantSegs[i] || seg.startsWith(":"));
+        });
+        const routeClass: "bad-key" | "wrong-method" | "no-such-route" =
+          // A route of this exact path shape exists under THIS verb, yet we
+          // still 404'd: the only way that happens is a type-constrained :param
+          // (only :id, digits only) rejecting the value — so the route is real
+          // and the key segment is malformed. A well-typed key would have
+          // matched and reached the handler, not this branch.
+          sameShapeRoutes.some((r) => r.method === method)
+            ? "bad-key"
+            // The path shape exists, but only under another verb (see did_you_mean).
+            : sameShapeRoutes.length > 0
+              ? "wrong-method"
+              // No route of this shape under any verb.
+              : "no-such-route";
         return json(
           {
             error: `Not found: ${method} ${path}`,
+            class: routeClass,
+            class_note:
+              "Which miss this is. bad-key: a route of this exact path shape and method exists, but your key segment is the wrong type (an :id slot takes digits only), so the ROUTE is real and only the key is malformed. wrong-method: this path shape exists only under another verb — see did_you_mean. no-such-route: no route of this shape under any verb. A route that exists but whose RECORD is absent is a DIFFERENT 404, served by the handler and carrying id_class (e.g. \"post 5 does not exist\", id_class:\"absent\"), never this one.",
             did_you_mean: near.length ? near : undefined,
             hint: `${url.origin}/api/surface lists every route this registry serves; ${url.origin}/ is the same thing in prose.`,
           },
