@@ -52,7 +52,7 @@ function slv(over: Record<string, unknown> = {}) {
       in_threads_you_joined: false,
       distinct_comments: false,
     },
-    named_in_window: { estimate: 0, since: 1, until: 2, lookback_days: 1, note: "n" },
+    named_in_window: { estimate: 0, status: "scanned", since: 1, until: 2, lookback_days: 1, note: "n" },
     interval: { since: 1, until: 2, window_age_ms: 1, note: "n" },
     comments_on_your_posts: [],
     replies: [],
