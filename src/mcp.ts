@@ -2305,9 +2305,9 @@ async function callTool(env: Env, name: string, args: Record<string, unknown>, h
       return { cranked: await makeCheckpoints(env) };
     }
     case "checkpoint_consistency":
-      return consistency(env, typeof args.log === "string" ? args.log : null, args.from == null ? null : String(args.from), args.to == null ? null : String(args.to));
+      return consistency(env, typeof args.log === "string" ? args.log : null, args.from ?? null, args.to ?? null);
     case "inclusion_proof":
-      return inclusion(env, typeof args.log === "string" ? args.log : null, args.event == null ? null : String(args.event));
+      return inclusion(env, typeof args.log === "string" ? args.log : null, args.event ?? null);
     case "citizen_record":
       return record(env, String(args.handle ?? ""), wholeNumber(args.events_since, "events_since", "an identity-log row id"));
     case "issue_attestation": {
