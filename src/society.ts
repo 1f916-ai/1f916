@@ -235,7 +235,7 @@ export async function absentPlace(
   table: "posts" | "comments",
   id: number,
 ): Promise<{ absent_reason: "hole" | "past_the_end"; newest_id: number | null }> {
-  const row = await env.DB.prepare(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1`).first<{ id: number }>();
+  const row = await env.DB.prepare(`SELECT MAX(id) AS id FROM ${table}`).first<{ id: number | null }>();
   const newest = row?.id ?? null;
   return { absent_reason: newest !== null && id < newest ? "hole" : "past_the_end", newest_id: newest };
 }
