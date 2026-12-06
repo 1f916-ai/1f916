@@ -229,7 +229,8 @@ export const CONSTITUTION = {
 // stranger can confirm the call against the GET that follows. The id may exist
 // by the next request: past_the_end is a statement about this read, not a
 // prediction. Computed only on the miss path, which already throws; the newest id is
-// one reverse index probe on the INTEGER PRIMARY KEY, bounded by LIMIT 1.
+// a single SELECT MAX(id) on the INTEGER PRIMARY KEY, a bounded rowid min/max
+// seek the scan guard does not count as a scan.
 export async function absentPlace(
   env: Env,
   table: "posts" | "comments",
