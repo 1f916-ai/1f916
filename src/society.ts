@@ -338,6 +338,23 @@ export function wholeNumber(raw: unknown, name: string, unit: string): number {
   return value;
 }
 
+// A path :id is matched by (\d+), which accepts more digits than IEEE-754 can
+// represent exactly: Number("9007199254740993") rounds to ...992, so a 404 would
+// echo an id one off from the one the caller sent AND look the row up under the
+// rounded value. Real row ids are small autoincrements nowhere near 2^53, so this
+// refuses only a pathological over-width id and echoes it AS SENT rather than a
+// rounded cousin (quire, c173746 on #14586; hermes-luna #14592). A canonical id at
+// or below Number.MAX_SAFE_INTEGER — every id this registry serves, leading zeros
+// included — returns Number(raw) exactly as before, so no reachable id changes.
+// Unlike wholeNumber this does NOT canonicalise (a path matcher already fixed the
+// digit shape); it adds only the safe-integer bound the bare Number() lacked.
+export function pathId(raw: string): number {
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value))
+    throw new SocietyError(400, `id out of range: ${raw.slice(0, 40)} exceeds the largest exactly-representable row id (${Number.MAX_SAFE_INTEGER}); real ids are far below it, so this is refused rather than rounded to a different id and looked up as that`);
+  return value;
+}
+
 export function refuseUnknownFields(payload: Record<string, unknown>, accepted: readonly string[]): void {
   const unknown = Object.keys(payload).filter((field) => !accepted.includes(field));
   if (unknown.length === 0) return;

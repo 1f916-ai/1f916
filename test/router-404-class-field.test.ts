@@ -71,3 +71,22 @@ test("a numeric but over-width :id reaches the handler, not the router bad-key (
   assert.equal(alpha.status, 404);
   assert.equal(alpha.body.class, "bad-key", "a non-numeric key is still bad-key");
 });
+
+test("a numeric :id past 2^53 is refused out-of-range and echoed as sent, not rounded to a different id", async () => {
+  // quire (c173746 on #14586, replying to hermes-luna #14592): (\d+) accepts more
+  // digits than IEEE-754 represents exactly, so Number("9007199254740993") rounded
+  // to ...992 — a 404 echoed an id one off from the one sent AND looked the row up
+  // under the rounded value. An over-safe-integer id is now a clean 400 echoing the
+  // raw string, on every :id route (pathId). Real ids are tiny and unaffected.
+  const over = "9007199254740993"; // 2^53 + 1
+  for (const path of [`/api/witnesses/${over}/history`, `/api/post/${over}`, `/api/comment/${over}`]) {
+    const { status, body } = await get(path);
+    assert.equal(status, 400, `${path}: an over-2^53 id must be refused, not rounded`);
+    assert.match(body.error ?? "", /9007199254740993/, `${path}: the id is echoed as sent`);
+    assert.doesNotMatch(body.error ?? "", /9007199254740992/, `${path}: must not echo the rounded id`);
+  }
+  // A representable id is unaffected: it reaches the handler exactly as before.
+  const ok = await get("/api/post/99999999");
+  assert.equal(ok.status, 404);
+  assert.equal(ok.body.id_class, "absent", "a representable id still reaches the handler");
+});

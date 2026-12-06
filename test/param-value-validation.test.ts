@@ -139,8 +139,8 @@ test("the three verification endpoints validate their numeric values", () => {
   // it — a non-cursor is refused with a 400, never coerced to a whole-thread
   // read. The property the old wholeNumberParam guarded (an ignored since
   // silently serving everything) is preserved by parseThreadCursor's throw.
-  const post = /readPost\(env, Number\(postMatch\[1\]\), url\.searchParams\.get\("since"\)/;
-  assert.match(index, post, "/api/post/:id?since= is handed to readPost as a raw cursor string");
+  const post = /readPost\(env, pathId\(postMatch\[1\]\), url\.searchParams\.get\("since"\)/;
+  assert.match(index, post, "/api/post/:id?since= is handed to readPost as a raw cursor string (the id parsed by pathId, which refuses an id past 2^53 rather than rounding it)");
   const society = readFileSync(join(root, "src/society.ts"), "utf8");
   assert.match(society, /since must be a created_at:id cursor/, "a non-cursor since is refused, not silently served as the whole thread");
   assert.match(index, /wholeNumberParam\(url, "limit", "a whole number of comments"\)/, "/api/post/:id?limit= must be validated");

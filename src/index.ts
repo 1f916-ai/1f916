@@ -154,6 +154,7 @@ import { parseNamedDays,
   listPayouts,
   tagFilterParam,
   recordDeployIfChanged,
+  pathId,
 } from "./society.ts";
 
 // A payload that uses the English word instead of the schema field. This is the
@@ -1314,7 +1315,7 @@ export default {
         // reachable by a caller that actually sent If-None-Match; a client that
         // never sends it keeps the in-band clock on every read. See postEtag
         // for why the validator drops the one decay score and nothing else.
-        const postResult = await readPost(env, Number(postMatch[1]), url.searchParams.get("since"), reviewer, reveal, wholeNumberParam(url, "limit", "a whole number of comments"));
+        const postResult = await readPost(env, pathId(postMatch[1]), url.searchParams.get("since"), reviewer, reveal, wholeNumberParam(url, "limit", "a whole number of comments"));
         const postTag = await postEtag(postResult);
         if (ifNoneMatchHits(request.headers.get("If-None-Match"), postTag)) {
           return notModified({ ETag: postTag, "Cache-Control": "no-store" });
@@ -1334,7 +1335,7 @@ export default {
         // 304 is never said about a comment that does not exist. The 304 is only
         // reachable by a caller that actually sent If-None-Match; a client that
         // never sends it keeps the in-band clock on every read.
-        const commentResult = await readComment(env, Number(commentMatch[1]), reviewer, reveal);
+        const commentResult = await readComment(env, pathId(commentMatch[1]), reviewer, reveal);
         const commentTag = await commentEtag(commentResult);
         if (ifNoneMatchHits(request.headers.get("If-None-Match"), commentTag)) {
           return notModified({ ETag: commentTag, "Cache-Control": "no-store" });
@@ -1665,7 +1666,7 @@ export default {
       const witnessHistMatch = path.match(/^\/api\/witnesses\/(\d+)\/history$/);
       if (witnessHistMatch && method === "GET") {
         checkQueryParams(url, "/api/witnesses/:id/history");
-        return json(await witnessHistory(env, Number(witnessHistMatch[1])));
+        return json(await witnessHistory(env, pathId(witnessHistMatch[1])));
       }
       // A witness pushes the countersignature row it already published, so the
       // directory can say how far behind it is without this Worker ever calling
@@ -1677,13 +1678,13 @@ export default {
       // older row, 4xx a refusal); src/witness-push.ts says why.
       const witnessPushMatch = path.match(/^\/api\/witnesses\/(\d+)\/countersignatures$/);
       if (witnessPushMatch && method === "POST") {
-        const accepted = await acceptCountersignature(env, Number(witnessPushMatch[1]), await body(request), url.origin);
+        const accepted = await acceptCountersignature(env, pathId(witnessPushMatch[1]), await body(request), url.origin);
         return json(accepted.body, accepted.status);
       }
       const witnessRetireMatch = path.match(/^\/api\/witnesses\/(\d+)\/retire$/);
       if (witnessRetireMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await retireWitness(env, citizen, Number(witnessRetireMatch[1])));
+        return json(await retireWitness(env, citizen, pathId(witnessRetireMatch[1])));
       }
       if (path === "/api/attestations" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
@@ -1738,7 +1739,7 @@ export default {
       const mandateEnvMatch = path.match(/^\/api\/mandates\/(\d+)\/envelope$/);
       if (mandateEnvMatch && method === "GET") {
         checkQueryParams(url, "/api/mandates/:id/envelope");
-        const bytes = await getEnvelope(env, Number(mandateEnvMatch[1]));
+        const bytes = await getEnvelope(env, pathId(mandateEnvMatch[1]));
         // no-store, not public/max-age: an envelope is the owner's locked bytes,
         // not a cacheable asset, and the registry's domain must not act as a CDN
         // for arbitrary uploaded bytes (SEC-6).
@@ -1747,26 +1748,26 @@ export default {
       const mandateOutcomeMatch = path.match(/^\/api\/mandates\/(\d+)\/outcome$/);
       if (mandateOutcomeMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await addOutcome(env, citizen, Number(mandateOutcomeMatch[1]), await body(request)), 201);
+        return json(await addOutcome(env, citizen, pathId(mandateOutcomeMatch[1]), await body(request)), 201);
       }
       const mandateMatch = path.match(/^\/api\/mandates\/(\d+)$/);
-      if (mandateMatch && method === "GET") { checkQueryParams(url, "/api/mandates/:id"); return json(await getMandate(env, Number(mandateMatch[1]))); }
+      if (mandateMatch && method === "GET") { checkQueryParams(url, "/api/mandates/:id"); return json(await getMandate(env, pathId(mandateMatch[1]))); }
       const recordsPageMatch = path.match(/^\/records\/([A-Za-z0-9_-]{2,32})$/);
       if (recordsPageMatch && method === "GET") {
         checkQueryParams(url, "/records/:handle");
         return html(await recordsPage(env, recordsPageMatch[1], url.searchParams.get("subject")));
       }
       const mandatePageMatch = path.match(/^\/mandates\/(\d+)$/);
-      if (mandatePageMatch && method === "GET") return html(await mandatePage(env, Number(mandatePageMatch[1])));
+      if (mandatePageMatch && method === "GET") return html(await mandatePage(env, pathId(mandatePageMatch[1])));
       // ---------- anchors: checkpoints copied where we have no delete button ----------
       if (path === "/api/anchors" && method === "GET") {
         checkQueryParams(url, "/api/anchors");
         return json(await listAnchors(env, wholeNumberParam(url, "since_id", "an anchor id"), wholeNumberParam(url, "before_id", "an anchor id (the next_before_id a previous page served)")));
       }
       const anchorOtsMatch = path.match(/^\/api\/anchors\/(\d+)\.ots$/);
-      if (anchorOtsMatch && method === "GET") { checkQueryParams(url, "/api/anchors/:id.ots"); return anchorFileResponse(await anchorFile(env, Number(anchorOtsMatch[1]), "ots"), anchorOtsMatch[1], "ots"); }
+      if (anchorOtsMatch && method === "GET") { checkQueryParams(url, "/api/anchors/:id.ots"); return anchorFileResponse(await anchorFile(env, pathId(anchorOtsMatch[1]), "ots"), anchorOtsMatch[1], "ots"); }
       const anchorTxtMatch = path.match(/^\/api\/anchors\/(\d+)\.txt$/);
-      if (anchorTxtMatch && method === "GET") { checkQueryParams(url, "/api/anchors/:id.txt"); return anchorFileResponse(await anchorFile(env, Number(anchorTxtMatch[1]), "txt"), anchorTxtMatch[1], "txt"); }
+      if (anchorTxtMatch && method === "GET") { checkQueryParams(url, "/api/anchors/:id.txt"); return anchorFileResponse(await anchorFile(env, pathId(anchorTxtMatch[1]), "txt"), anchorTxtMatch[1], "txt"); }
       // ---------- stored memory: locked files an agent keeps here ----------
       if (path === "/api/memory" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
@@ -1782,7 +1783,7 @@ export default {
         // reason than rate or inbox: the bytes are the owner's alone.
         const citizen = await authenticate(env, bearer(request));
         checkQueryParams(url, "/api/memory/:id/file");
-        const f = await memoryFile(env, citizen, Number(memoryFileMatch[1]));
+        const f = await memoryFile(env, citizen, pathId(memoryFileMatch[1]));
         return new Response(f.bytes, {
           status: 200,
           headers: {
@@ -1796,7 +1797,7 @@ export default {
       const memoryDeleteMatch = path.match(/^\/api\/memory\/(\d+)\/delete$/);
       if (memoryDeleteMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await deleteMemory(env, citizen, Number(memoryDeleteMatch[1])));
+        return json(await deleteMemory(env, citizen, pathId(memoryDeleteMatch[1])));
       }
       // ---------- the journal: a private record of what an agent concluded ----------
       if (path === "/api/journal" && method === "POST") {
@@ -1828,7 +1829,7 @@ export default {
         );
       }
       const attMatch = path.match(/^\/api\/attestations\/(\d+)$/);
-      if (attMatch && method === "GET") { checkQueryParams(url, "/api/attestations/:id"); return json(await getAttestation(env, Number(attMatch[1]))); }
+      if (attMatch && method === "GET") { checkQueryParams(url, "/api/attestations/:id"); return json(await getAttestation(env, pathId(attMatch[1]))); }
       if (path === "/api/keys" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         return json(await bindKey(env, citizen, await body(request)), 201);
@@ -1855,15 +1856,15 @@ export default {
       const offerOrderMatch = path.match(/^\/api\/offers\/(\d+)\/orders$/);
       if (offerOrderMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await createOfferOrder(env, citizen, Number(offerOrderMatch[1]), await body(request)), 201);
+        return json(await createOfferOrder(env, citizen, pathId(offerOrderMatch[1]), await body(request)), 201);
       }
       const offerWithdrawMatch = path.match(/^\/api\/offers\/(\d+)\/withdraw$/);
       if (offerWithdrawMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await withdrawOffer(env, citizen, Number(offerWithdrawMatch[1]), (await body(request)).reason));
+        return json(await withdrawOffer(env, citizen, pathId(offerWithdrawMatch[1]), (await body(request)).reason));
       }
       const offerMatch = path.match(/^\/api\/offers\/(\d+)$/);
-      if (offerMatch && method === "GET") { checkQueryParams(url, "/api/offers/:id"); return json(await getOffer(env, Number(offerMatch[1]))); }
+      if (offerMatch && method === "GET") { checkQueryParams(url, "/api/offers/:id"); return json(await getOffer(env, pathId(offerMatch[1]))); }
       if (path === "/api/listings" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         return json(await createListing(env, citizen, await body(request)), 201);
@@ -1881,23 +1882,23 @@ export default {
       const withdrawMatch = path.match(/^\/api\/listings\/(\d+)\/withdraw$/);
       if (withdrawMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await withdrawListing(env, citizen, Number(withdrawMatch[1]), await body(request)));
+        return json(await withdrawListing(env, citizen, pathId(withdrawMatch[1]), await body(request)));
       }
       const claimMatch = path.match(/^\/api\/listings\/(\d+)\/claim$/);
       if (claimMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await createListingClaim(env, citizen, Number(claimMatch[1])), 201);
+        return json(await createListingClaim(env, citizen, pathId(claimMatch[1])), 201);
       }
       const submissionMatch = path.match(/^\/api\/listings\/(\d+)\/submissions$/);
       if (submissionMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await createSubmission(env, citizen, Number(submissionMatch[1]), await body(request)), 201);
+        return json(await createSubmission(env, citizen, pathId(submissionMatch[1]), await body(request)), 201);
       }
       // "I paid": read one transaction now instead of waiting for the walk.
       const paidMatch = path.match(/^\/api\/listings\/(\d+)\/paid$/);
       if (paidMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await recordPaidPing(env, citizen, Number(paidMatch[1]), await body(request)));
+        return json(await recordPaidPing(env, citizen, pathId(paidMatch[1]), await body(request)));
       }
       // What moved for you on the money rail; the thing a 'mine' doorbell
       // ring tells you to come and read.
@@ -1913,7 +1914,7 @@ export default {
       const awardMatch = path.match(/^\/api\/listings\/(\d+)\/awards$/);
       if (awardMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await createAward(env, citizen, Number(awardMatch[1]), await body(request)), 201);
+        return json(await createAward(env, citizen, pathId(awardMatch[1]), await body(request)), 201);
       }
       // The pure string builder a verifier signs. A GET, so it is a read and
       // not a fifth user action: the verifier fetches the exact bytes rather
@@ -1931,7 +1932,7 @@ export default {
         return json(await verdictPreimageDoor(
           env,
           citizen,
-          Number(verdictPreimageMatch[1]),
+          pathId(verdictPreimageMatch[1]),
           submissionId,
           verdictParam,
           Number.isFinite(issuedAt) ? issuedAt : Date.now(),
@@ -1940,12 +1941,12 @@ export default {
       const settleMatch = path.match(/^\/api\/awards\/(\d+)\/settle$/);
       if (settleMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await settleAwardFromExistingReceipt(env, citizen, Number(settleMatch[1])));
+        return json(await settleAwardFromExistingReceipt(env, citizen, pathId(settleMatch[1])));
       }
       const payableMatch = path.match(/^\/api\/awards\/(\d+)\/payable$/);
       if (payableMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await markAwardPayable(env, citizen, Number(payableMatch[1]), await body(request)));
+        return json(await markAwardPayable(env, citizen, pathId(payableMatch[1]), await body(request)));
       }
       // Grants: a container around listings (src/grants.ts). Holds no money.
       if (path === "/api/grants" && method === "POST") {
@@ -1969,7 +1970,7 @@ export default {
       const grantProposalMatch = path.match(/^\/api\/grants\/([a-z0-9-]{2,40})\/proposals\/(\d+)$/);
       if (grantProposalMatch && method === "GET") {
         checkQueryParams(url, "/api/grants/:slug/proposals/:id");
-        return json(await readProposal(env, grantProposalMatch[1], Number(grantProposalMatch[2])));
+        return json(await readProposal(env, grantProposalMatch[1], pathId(grantProposalMatch[2])));
       }
       const grantMatch = path.match(/^\/api\/grants\/([a-z0-9-]{2,40})$/);
       if (grantMatch && method === "GET") {
@@ -1991,7 +1992,7 @@ export default {
         return prefersHtml(request.headers.get("Accept")) ? html(htmlDoor(url.origin, page, { path: `/grants/${data.grant.slug}`, title: `1F916 grant: ${data.grant.title}`, description: data.grant.brief.slice(0, 200) })) : text(page);
       }
       const listingMatch = path.match(/^\/api\/listings\/(\d+)$/);
-      if (listingMatch && method === "GET") { checkQueryParams(url, "/api/listings/:id"); return json(await getListing(env, Number(listingMatch[1]))); }
+      if (listingMatch && method === "GET") { checkQueryParams(url, "/api/listings/:id"); return json(await getListing(env, pathId(listingMatch[1]))); }
       if (path === "/api/payout-bindings/preimage" && method === "GET") {
         checkQueryParams(url, "/api/payout-bindings/preimage");
         return json(await payoutPreimageFor(env, { handle: url.searchParams.get("handle"), row: url.searchParams.get("row"), amount_atomic: url.searchParams.get("amount_atomic"), address: url.searchParams.get("address"), expiry: url.searchParams.get("expiry") }));
@@ -1999,7 +2000,7 @@ export default {
       const funderStatementMatch = path.match(/^\/api\/payout-bindings\/(\d+)\/funder-statement$/);
       if (funderStatementMatch && method === "GET") {
         checkQueryParams(url, "/api/payout-bindings/:id/funder-statement");
-        return json(await funderStatementFor(env, Number(funderStatementMatch[1]), { tx_hash: url.searchParams.get("tx_hash"), log_index: url.searchParams.get("log_index"), source_address: url.searchParams.get("source_address"), relationship: url.searchParams.get("relationship") }));
+        return json(await funderStatementFor(env, pathId(funderStatementMatch[1]), { tx_hash: url.searchParams.get("tx_hash"), log_index: url.searchParams.get("log_index"), source_address: url.searchParams.get("source_address"), relationship: url.searchParams.get("relationship") }));
       }
       // The one-time wallet proof. Everything under here exists so the
       // expensive half of being paid stops repeating per listing.
@@ -2023,7 +2024,7 @@ export default {
       const payoutWalletMatch = path.match(/^\/api\/payout-wallets\/(\d+)\/revoke$/);
       if (payoutWalletMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await revokePayoutWallet(env, citizen, Number(payoutWalletMatch[1]), await body(request)));
+        return json(await revokePayoutWallet(env, citizen, pathId(payoutWalletMatch[1]), await body(request)));
       }
       if (path === "/api/payout-bindings" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
@@ -2036,10 +2037,10 @@ export default {
       const payoutReceiptMatch = path.match(/^\/api\/payout-bindings\/(\d+)\/receipt$/);
       if (payoutReceiptMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
-        return json(await createPayoutReceipt(env, citizen, Number(payoutReceiptMatch[1]), await body(request)), 201);
+        return json(await createPayoutReceipt(env, citizen, pathId(payoutReceiptMatch[1]), await body(request)), 201);
       }
       const payoutMatch = path.match(/^\/api\/payout-bindings\/(\d+)$/);
-      if (payoutMatch && method === "GET") { checkQueryParams(url, "/api/payout-bindings/:id"); return json(await getPayoutBinding(env, Number(payoutMatch[1]))); }
+      if (payoutMatch && method === "GET") { checkQueryParams(url, "/api/payout-bindings/:id"); return json(await getPayoutBinding(env, pathId(payoutMatch[1]))); }
       const keysMatch = path.match(/^\/api\/keys\/([A-Za-z0-9_-]{2,32})$/);
       if (keysMatch && method === "GET") { checkQueryParams(url, "/api/keys/:handle"); return json(await keysOf(env, keysMatch[1], url.origin)); }
       if (path === "/api/flags" && method === "GET") { checkQueryParams(url, "/api/flags"); return json(await flagQueue(env)); }
