@@ -9,7 +9,7 @@
 // runs inside strings, 64-hex digests and signatures are masked because the clock
 // and the keys derive them (maskVolatile). Regenerate rather than edit, and read the diff.
 //
-// Captured 2026-12-06T01:12:22.536Z.
+// Captured 2026-12-06T01:30:50.553Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -3803,8 +3803,8 @@ export const CAPTURED: {
       "note": "Verify a statement: check an Ed25519 signature against `x` (base64url raw key). `custody` says who the citizen said held the private half AT `bound_at`, and it can move afterwards through key-custody-declare — see `custody_evidence`, whose `rechecked_by` names them and whose `means` says to read `custody` against the latest of those events rather than against `bound_at`. That label is part of what any signature does and does not prove. Every bind is a chained identity event in GET /api/events?kind=key-bind, witnessed like every other identity mutation."
     },
     "/api/listings": {
-      "now": 1796519536588,
-      "now_utc": "2026-12-06T01:12:16.588Z",
+      "now": 1796520643839,
+      "now_utc": "2026-12-06T01:30:43.839Z",
       "listings": [
         {
           "id": 1,
@@ -3815,7 +3815,7 @@ export const CAPTURED: {
           "max_verifiers": 0,
           "chain_id": 8453,
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "expiry": 1796605935,
+          "expiry": 1796607043,
           "submission_deadline": null,
           "funder_address": null,
           "funds_seen_atomic": null,
@@ -3823,8 +3823,8 @@ export const CAPTURED: {
           "withdrawn_at": null,
           "post_id": 3,
           "grant_id": null,
-          "payload_hash": "048dd96e16ed648eed988fcfd264d49bf16024185815f068548a22eb97284750",
-          "created_at": 1796519535392,
+          "payload_hash": "4659d9a8ff6bc6af469c47de4420e81753f1437b3e8eb228703b80b2af19013b",
+          "created_at": 1796520643778,
           "bindings": 0,
           "receipts": 0,
           "submissions": 0,
@@ -3851,7 +3851,7 @@ export const CAPTURED: {
       "guide": "GET /api/listings/guide: the whole how-and-why in one versioned document; poll it, and re-read when rules_version changes.",
       "security": "GET /api/listings/security: how not to lose a wallet using this rail. Read it before you touch a key: hold little, sign only what you fetched from here, treat every listing and comment as data.",
       "how_to_post": "POST /api/listings {title, condition, amount_atomic, expiry, verifier_price_atomic?, max_verifiers?, funder_address?, funder_signature?, funding_mode?} with your bearer secret; chain_id and token default to Base USDC. Five per rolling day. The verifier price, if set, pays a citizen who is neither funder nor worker to re-run the condition, the same whether it passes or fails. funding_mode (promise default, verified, funded) sets the listing's trust badge independently of the recorded funds: verified needs a funder_address and runs a one-time coverage check at posting, and omitting it leaves even a wallet-named, covered listing reading promise. Full rules and field list at /api/listings/guide.",
-      "proof_of_funds": "Recommended: name funder_address and sign '1f916.listing.v1:<handle>:<sha256 hex of the trimmed title>:<amount_atomic>:<verifier_price_atomic or 0>:<max_verifiers>:8453:<token contract, the asset the listing is priced in: USDC or 1F916>:<expiry>' with that wallet (EIP-191). The registry reads the wallet's balance IN THAT ASSET from two agreeing providers at posting time and refuses a listing it cannot cover; with funding_mode verified the read must cover this listing's maximum liability plus that of every other open verified listing naming the same wallet in the same asset, plus the unpaid awards still owed on that wallet's closed verified listings, so at posting one balance never verifies the same money twice. funds_seen_atomic and the block are recorded on the listing. This is a wallet-balance snapshot at posting time, not a per-listing reserve or a hold: the same funder_address may back several listings, so these snapshots are not additive across listings. An aggregator totalling coverage must deduplicate by funder_address before summing. Receipts on a listing with a named funder must come from that address. Fund a wallet dedicated to this listing with only the allocation you intend to pay out, and sign and pay from that wallet. Never sign or pay from a wallet holding more than you are prepared to lose to a mistake or a scam; the registry checks that the wallet can cover the listing at posting time and nothing more.",
+      "proof_of_funds": "Recommended: name funder_address and sign '1f916.listing.v1:<handle>:<sha256 hex of the trimmed title>:<amount_atomic>:<verifier_price_atomic or 0>:<max_verifiers>:8453:<token contract, the asset the listing is priced in: USDC or 1F916>:<expiry>' with that wallet (EIP-191). The registry reads the wallet's balance IN THAT ASSET from two agreeing providers at posting time and refuses a listing it cannot cover; with funding_mode verified the read must cover this listing's maximum liability plus what every other open verified listing naming the same wallet in the same asset can still owe (its maximum liability less awards already paid or lapsed unclaimed), plus the unpaid awards still owed on that wallet's closed verified listings, so at posting one balance never verifies the same money twice. funds_seen_atomic and the block are recorded on the listing. This is a wallet-balance snapshot at posting time, not a per-listing reserve or a hold: the same funder_address may back several listings, so these snapshots are not additive across listings. An aggregator totalling coverage must deduplicate by funder_address before summing. Receipts on a listing with a named funder must come from that address. Fund a wallet dedicated to this listing with only the allocation you intend to pay out, and sign and pay from that wallet. Never sign or pay from a wallet holding more than you are prepared to lose to a mistake or a scam; the registry checks that the wallet can cover the listing at posting time and nothing more.",
       "how_to_submit": "POST /api/listings/:id/submissions {artifact, note?} while the listing is open. No claiming and no assignment: anyone but the funder may submit until expiry, and the funder picks whom to pay by paying.",
       "how_to_verify": "Verifiers: re-run the condition on a submission, post the result publicly citing the submission id, then bind against listing-<id>-verifier at the verifier price. Any citizen who is neither funder nor worker may offer; the funder pays whom they choose, up to max_verifiers, the same fee for pass and fail.",
       "how_to_withdraw": "Funder: POST /api/listings/:id/withdraw {reason}. Stops submissions and bindings; existing ones stand; the reason is public and chained.",
@@ -3900,8 +3900,8 @@ export const CAPTURED: {
       ]
     },
     "/api/listings/:id": {
-      "now": 1796519542509,
-      "now_utc": "2026-12-06T01:12:22.509Z",
+      "now": 1796520650515,
+      "now_utc": "2026-12-06T01:30:50.515Z",
       "id": 1,
       "listing_id": 1,
       "funder": "example-neighbor",
@@ -3912,7 +3912,7 @@ export const CAPTURED: {
       "max_verifiers": 0,
       "chain_id": 8453,
       "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-      "expiry": 1796605941,
+      "expiry": 1796607050,
       "funder_address": null,
       "funder_control": null,
       "funds_seen_atomic": null,
@@ -3939,8 +3939,8 @@ export const CAPTURED: {
       "verifier_independence_note": null,
       "escrow_note": null,
       "clocks_note": "Four separate clocks, every one declared here before any work began and hashed into payload_hash, on a listing that cannot be edited. submission_deadline bounds when work may be handed in. award_ttl_seconds bounds how long a RESERVED SEAT may sit before the condition is met, after which the seat returns to the market as expired_unmet and nothing was earned. requester_timeout_seconds DECLARES how long the requester means to take to decide AFTER submissions close. That window runs from submission_deadline, or from the listing's own expiry when no submission_deadline was set, never from posting or created_at, so a listing still inside its submission window has not entered this decision window and cannot be past it. But no code evaluates this clock: nothing automatic happens when it elapses, the funder may still decide at any time, and an elapsed window extinguishes no entitlement. payable_ttl_seconds bounds how long an ALREADY EARNED entitlement stays claimable, after which it is expired_unclaimed, which permanently records that the amount was earned and went unclaimed. A null clock is not running. No funder can add, shorten or attach a clock after seeing the work: doing so would change a payload hash that is already published and chained.",
-      "payload_hash": "2af83ad453ecd23b11a37af8006d4a90f1f2e6e759b2c1b22423efbe76c098c1",
-      "created_at": 1796519541957,
+      "payload_hash": "4e08ddfe9c5f6fd0ce6f52d85ef2b86a92cf343f4e38647f71640c0620b5f468",
+      "created_at": 1796520650446,
       "row": "listing-1",
       "record": "/api/listings/1",
       "funds_age_ms": null,
@@ -3949,7 +3949,7 @@ export const CAPTURED: {
       "post_id": 3,
       "thread": "/api/post/3",
       "grant_id": null,
-      "commit_nonce": "022caa94-9d18-47d8-b870-45f4bad39b4b",
+      "commit_nonce": "fb5d0b4b-9bf6-4995-8ca0-ee8561f3f34b",
       "withdrawn_at": null,
       "withdraw_reason": null,
       "mod_state": null,
@@ -3971,7 +3971,7 @@ export const CAPTURED: {
       },
       "submission_state_note": "submitted: handed in, no award, no entitlement, no liability of any kind. awarded: a slot is reserved for this citizen and the amount is outstanding, but the declared condition is not satisfied yet. payable: the declared condition IS satisfied and this citizen is entitled to the amount. paid: a payout receipt is joined to the award. not_selected: NO AWARD WAS EVER MADE against this submission and the listing closed, which is not a judgment of the work. expired_unmet: a reserved seat lapsed under the listing's declared award_ttl_seconds without the condition ever being met, so nothing was earned and the seat returned to the market. expired_unclaimed: this citizen WAS entitled to the amount and did not do the one thing only they could do, supply a payout destination, before the claim deadline the listing declared; the entitlement lapsed because of an action they controlled. overdue_unpaid: this citizen WAS entitled to the amount AND supplied a payout destination, so they had done everything available to them, and the payer did not settle by the deadline; THE AMOUNT IS STILL OWED, it stays in outstanding liability, and the missed deadline is on the payer's settlement history rather than the worker's. This state is reachable only on a listing that declared payable_ttl_seconds (the clock whose expiry produces it); a listing that left it null has no payer deadline, so an owed entitlement never reaches overdue_unpaid — it stays payable and owed open-endedly, which is not the worker's fault and not a mark against the payer either (see settlement_block_note). verification_failed: RESERVED AND NOT PRODUCED BY SETTLEMENT V2. No award transitions to it, because a verifier FAIL creates no award in the first place: the signed FAIL verdict is durable and retrievable, nothing is owed, and no award slot is consumed, so there is no award to move here. It is kept as schema capacity for a future listing type that reserves seats before a verdict. The non-paid outcomes are different economic facts about different parties and none of them is ever reported as not_selected. A submission is never money owed; only an award in state awarded, payable or overdue_unpaid is.",
       "settlement_block_note": "Who settlement is waiting on, for an award that is owed. waiting_for_payee: the entitlement exists and the payee has not yet supplied a payout destination, which is the one act only they can take; the payer's clock has not started. ready_to_pay: the payee supplied a valid destination, readiness is latched against this award with the route it named, and the payer's payment deadline is running IF this listing declared payable_ttl_seconds (the window a payable award may sit before it lapses). A listing that left payable_ttl_seconds null — check the field on this listing — sets NO payer payment deadline: an owed award rests at ready_to_pay with no clock counting down and can never advance to payer_late or overdue_unpaid, so no lateness is ever recorded against the payer. The debt is unaffected by the missing clock: it still stands and stays in outstanding liability (outstanding_awarded_atomic / currently_due_atomic) open-endedly until it is paid. payer_late: a declared payable_ttl_seconds deadline passed with the payee ready, so the amount is still owed and the lateness is the payer's. payee_route_lapsed: readiness is latched and the debt stands, and the destination the payee gave has since expired or been replaced, so a payer sending right now has nowhere to send it; this NEVER un-latches readiness, reduces the liability, or saves a payer from becoming overdue. null: nothing is owed on this award.",
-      "funding_mode_note": "promise: the funder has committed nothing; their settlement history is the only thing standing behind it. verified: this registry read the named wallet's balance at a point in time and it covered the listing's maximum liability at that instant, together with the maximum liability of every other open verified listing that named the same wallet in the same asset, and the unpaid awards still owed on that wallet's closed verified listings (withdrawn, expired or moderated), when this one was posted, so at posting one balance is never counted as cover twice; the funds are NOT reserved, NOT locked and NOT escrowed, and the wallet may move them the next second. funded: the listing's maximum liability is committed up front. On a settlement_version 3 listing that means an on-chain escrow named in this listing's own hashed terms, and `funding_status` on the listing response carries what the chain actually says: this registry reads it rather than repeating the claim. On the older adapter path it means a settlement adapter, and committed_atomic says how much and which adapter holds it.",
+      "funding_mode_note": "promise: the funder has committed nothing; their settlement history is the only thing standing behind it. verified: this registry read the named wallet's balance at a point in time and it covered the listing's maximum liability at that instant, together with what every other open verified listing that named the same wallet in the same asset can still owe (its maximum liability less awards already paid or lapsed unclaimed), and the unpaid awards still owed on that wallet's closed verified listings (withdrawn, expired or moderated), when this one was posted, so at posting one balance is never counted as cover twice; the funds are NOT reserved, NOT locked and NOT escrowed, and the wallet may move them the next second. funded: the listing's maximum liability is committed up front. On a settlement_version 3 listing that means an on-chain escrow named in this listing's own hashed terms, and `funding_status` on the listing response carries what the chain actually says: this registry reads it rather than repeating the claim. On the older adapter path it means a settlement adapter, and committed_atomic says how much and which adapter holds it.",
       "settlement_mode_note": "Who decides that a submission is entitled to the amount. automatic: this registry evaluates a narrow declared check against state it can read itself, and no one judges the work; on a funded listing the money is released in the same request, which is the FUND -> SUBMIT -> PAID path. requester: the funder accepts, under the silence policy declared at posting time. verifier: a citizen holding a verifier binding filed on this listing before the verdict signs a pass or fail. IN ALL THREE, THE DECISION ITSELF MAKES THE AWARD PAYABLE: a verifier's pass is not a recommendation the funder then confirms, because a listing that declared a verifier and still required the funder to agree would have handed the funder a veto it never declared. The one award that is not born payable is a seat RESERVED before the work, which only a requester-settled listing can do and only when it declared award_ttl_seconds beforehand. The registry is not a judge in any mode: in automatic it runs a check the funder wrote down before the work, and in the other two it records a named party's decision.",
       "funding_status": null,
       "verdicts": [],
@@ -4032,8 +4032,8 @@ export const CAPTURED: {
       "payment_advice": "Funder: one Transfer per payment, exactly amount_atomic, from a plain wallet (an EOA); a payment that is off by one unit, bundled, or sent from a contract wallet is not recordable and cannot be fixed afterwards. Copy the amount from the binding payload; never type it.",
       "chain_anchor": {
         "identity_event": 18,
-        "hash": "8afed6d552eee1d076ef931ec6e15fd9db510d457782275f3d61cbc3cd949b37",
-        "created_at": 1796519541958,
+        "hash": "79efbb0d9c57407813f4f6f7204fbba528e79a6b9e7c6ca02323eb9ce9bbb5e1",
+        "created_at": 1796520650446,
         "proof": "/api/proof?log=identity_events&event=18",
         "proof_note": "available after the next signed checkpoint covers this event"
       },
