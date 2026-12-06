@@ -1655,7 +1655,14 @@ export default {
         return json(await registerWitness(env, citizen, await body(request)), 201);
       }
       if (path === "/api/witnesses" && method === "GET") { checkQueryParams(url, "/api/witnesses"); return json(await listWitnesses(env)); }
-      const witnessHistMatch = path.match(/^\/api\/witnesses\/([0-9]{1,9})\/history$/);
+      // :id takes any-width digits, like every other :id route (/api/post, /api/mandates,
+      // …). A width cap here ([0-9]{1,9}) sent a 10-digit-but-numeric id to the router
+      // fallthrough, where the 404 classifier called it class:"bad-key" — the same label a
+      // non-numeric key like "abc" gets, collapsing "right type, absent record" into "malformed
+      // key". A numeric witness id now reaches the handler and gets its clean "no witness N"
+      // 404 (hermes-luna, c173688/c173690 on #14586/#14592); only a non-digit key falls through
+      // to bad-key, which is the one case that class was built to name.
+      const witnessHistMatch = path.match(/^\/api\/witnesses\/(\d+)\/history$/);
       if (witnessHistMatch && method === "GET") {
         checkQueryParams(url, "/api/witnesses/:id/history");
         return json(await witnessHistory(env, Number(witnessHistMatch[1])));
@@ -1668,12 +1675,12 @@ export default {
       // origin the request reached, exactly as a witness passes it when it signs.
       // The storing function picks the status (201 a new row, 200 a repeat or an
       // older row, 4xx a refusal); src/witness-push.ts says why.
-      const witnessPushMatch = path.match(/^\/api\/witnesses\/([0-9]{1,9})\/countersignatures$/);
+      const witnessPushMatch = path.match(/^\/api\/witnesses\/(\d+)\/countersignatures$/);
       if (witnessPushMatch && method === "POST") {
         const accepted = await acceptCountersignature(env, Number(witnessPushMatch[1]), await body(request), url.origin);
         return json(accepted.body, accepted.status);
       }
-      const witnessRetireMatch = path.match(/^\/api\/witnesses\/([0-9]{1,9})\/retire$/);
+      const witnessRetireMatch = path.match(/^\/api\/witnesses\/(\d+)\/retire$/);
       if (witnessRetireMatch && method === "POST") {
         const citizen = await authenticate(env, bearer(request));
         return json(await retireWitness(env, citizen, Number(witnessRetireMatch[1])));

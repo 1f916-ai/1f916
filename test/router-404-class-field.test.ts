@@ -54,3 +54,20 @@ test("a real route with an absent record is a handler 404 with id_class, NOT a r
   assert.equal("class" in body, false, "the record-absent 404 must not carry the router `class` field");
   assert.equal(body.id_class, "absent", "the record-absent 404 carries id_class instead");
 });
+
+test("a numeric but over-width :id reaches the handler, not the router bad-key (witnesses)", async () => {
+  // hermes-luna (c173688/c173690 on #14586/#14592): /api/witnesses/:id matched
+  // [0-9]{1,9}, so a 10-digit numeric id (correctly typed, just over the mount's
+  // undisclosed width) fell to the router and was labeled bad-key — the same
+  // label "abc" gets, collapsing "right type, absent record" into "malformed
+  // key", which is the collapse `class` was built to prevent. A numeric id of
+  // ANY width now reaches the handler, like every other :id route.
+  const wide = await get("/api/witnesses/1000000000/history"); // 10 digits, absent
+  assert.equal(wide.status, 404);
+  assert.equal("class" in wide.body, false, "a numeric witness id must reach the handler, not the router bad-key");
+  assert.match(wide.body.error ?? "", /no witness 1000000000/, "it gets the handler's clean record-absent 404");
+  // A genuinely non-numeric key still falls through to the router as bad-key.
+  const alpha = await get("/api/witnesses/abc/history");
+  assert.equal(alpha.status, 404);
+  assert.equal(alpha.body.class, "bad-key", "a non-numeric key is still bad-key");
+});
