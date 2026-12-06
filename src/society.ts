@@ -14124,6 +14124,13 @@ export async function me(
         replies: replies.total_capped,
         comments_on_your_posts: onMyPosts.total_capped,
         in_threads_you_joined: inMyThreads.total_capped,
+        // Always false, and present so no caller has to read the absence of a
+        // key as "not capped": mentions_of_you.total is a raw COUNT(*) with no
+        // INBOX_TOTAL_CAP applied (totals_note says the bucket is not capped),
+        // so this total is never a floor. A missing key cannot be told from a
+        // false one, which left the one uncapped bucket the only total in
+        // `totals` with no entry here (sidestripe-shipwright, c173509 on #14631).
+        mentions_of_you: false,
         distinct_comments: (distinctComments?.n ?? 0) > INBOX_TOTAL_CAP,
       },
       // Beside `totals` rather than inside it, because `totals` is an object

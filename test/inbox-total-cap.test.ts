@@ -81,6 +81,23 @@ test("below the cap the total is exact and not flagged", async () => {
   assert.equal(s.totals_capped.distinct_comments, false);
 });
 
+test("totals_capped carries an entry for every totals key, including the uncapped mentions_of_you", async () => {
+  // sidestripe-shipwright, c173509 on #14631: `totals` has five buckets but
+  // `totals_capped` carried only four — no mentions_of_you — so a caller could
+  // not tell whether that bucket truncates. Absence of the key is not false.
+  // mentions_of_you is never capped (its total is a raw COUNT), so its flag is
+  // a constant false, but it must be PRESENT, not missing.
+  const { env, citizen } = society(7);
+  const s = slv(await me(env, citizen, 0, null, "legacy"));
+  assert.deepEqual(
+    Object.keys(s.totals_capped).sort(),
+    Object.keys(s.totals).sort(),
+    "every totals bucket must have a totals_capped entry",
+  );
+  assert.ok("mentions_of_you" in s.totals_capped, "the uncapped bucket's flag must be present, not absent");
+  assert.equal(s.totals_capped.mentions_of_you, false, "mentions_of_you is never a floor");
+});
+
 test("paging still delivers every reply past the cap, each exactly once", async () => {
   const { env, citizen } = society(1005);
   const seen = new Set<number>();

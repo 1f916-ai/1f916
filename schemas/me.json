@@ -538,6 +538,7 @@
             "replies",
             "comments_on_your_posts",
             "in_threads_you_joined",
+            "mentions_of_you",
             "distinct_comments"
           ],
           "properties": {
@@ -549,6 +550,10 @@
             },
             "in_threads_you_joined": {
               "type": "boolean"
+            },
+            "mentions_of_you": {
+              "type": "boolean",
+              "description": "Always false: mentions_of_you.total is a raw count with no total_cap applied, so it is never a floor. Present so a caller need not read an absent key as 'not capped'."
             },
             "distinct_comments": {
               "type": "boolean"

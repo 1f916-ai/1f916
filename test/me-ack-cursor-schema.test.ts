@@ -74,6 +74,7 @@ function baseMe(mode: "legacy" | "id") {
         replies: false,
         comments_on_your_posts: false,
         in_threads_you_joined: false,
+        mentions_of_you: false,
         distinct_comments: false,
       },
       named_in_window: { estimate: 0, status: "scanned", since: 1, until: 2, lookback_days: 1, note: "n" },
