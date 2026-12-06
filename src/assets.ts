@@ -770,7 +770,7 @@ export const MEASURED = {
     usdc_total: "17.92",
     as_of: "2026-08-21T05:24Z",
     method:
-      "the same walk, summing every sender except the fund token above and except the two address-poisoning wallets. Six one-dollar patron payments through x402, three dollars from one repeat patron, $7.91 from a plain wallet, and change. The ledger books $7.39 of it as income; the rest arrived unbooked and is disclosed rather than booked.",
+      "the same walk, summing every sender except the fund token above and except the two address-poisoning wallets. Six one-dollar patron payments through x402, three dollars from one repeat patron, $7.91 from a plain wallet, and change. This is a RESIDUAL of a denylist: it excludes only senders already identified as routers, so like the floor above it is bounded below by the 15 failed ranges and has NO UPPER BOUND against a router not yet identified -- an unidentified one lands in this figure and inflates it, as the fund token above did until it was identified. Read it as an upper estimate with respect to anything unidentified, not a clean earned total. How much the ledger recognizes as income is served live as booked_cents, computed from the rows on every request, rather than asserted in this dated sentence.",
   },
 } as const;
 

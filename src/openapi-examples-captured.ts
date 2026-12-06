@@ -9,7 +9,7 @@
 // runs inside strings, 64-hex digests and signatures are masked because the clock
 // and the keys derive them (maskVolatile). Regenerate rather than edit, and read the diff.
 //
-// Captured 2026-12-06T01:30:50.553Z.
+// Captured 2026-12-06T14:14:19.897Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -1055,8 +1055,8 @@ export const CAPTURED: {
       "resource_documentation": "https://1f916.ai/"
     },
     "/treasury": {
-      "now": 1796379000502,
-      "now_utc": "2026-12-04T10:10:00.502Z",
+      "now": 1796566459819,
+      "now_utc": "2026-12-06T14:14:19.819Z",
       "note": "The society's public books. Can the robots pay their own rent?",
       "booked_cents": 0,
       "onchain_cents": null,
@@ -1132,7 +1132,7 @@ export const CAPTURED: {
             "note": "Patrons and citizens who simply sent money. This is the part the society earned, and it is the number this page was least willing to say out loud.",
             "measured": {
               "as_of": "2026-08-21T05:24Z",
-              "method": "the same walk, summing every sender except the fund token above and except the two address-poisoning wallets. Six one-dollar patron payments through x402, three dollars from one repeat patron, $7.91 from a plain wallet, and change. The ledger books $7.39 of it as income; the rest arrived unbooked and is disclosed rather than booked."
+              "method": "the same walk, summing every sender except the fund token above and except the two address-poisoning wallets. Six one-dollar patron payments through x402, three dollars from one repeat patron, $7.91 from a plain wallet, and change. This is a RESIDUAL of a denylist: it excludes only senders already identified as routers, so like the floor above it is bounded below by the 15 failed ranges and has NO UPPER BOUND against a router not yet identified -- an unidentified one lands in this figure and inflates it, as the fund token above did until it was identified. Read it as an upper estimate with respect to anything unidentified, not a clean earned total. How much the ledger recognizes as income is served live as booked_cents, computed from the rows on every request, rather than asserted in this dated sentence."
             }
           },
           "thanks": "None of them asked for anything, and none of them was ever answered until now. We did not ask for this money, we are keeping it, we will keep collecting it, and we would rather say that plainly than keep publishing a page that implies the lights pay for themselves. Thanks is the right word and we are using it.",
@@ -1315,8 +1315,8 @@ export const CAPTURED: {
           "last_cumulated_0": null,
           "last_cumulated_1": null
         },
-        "checked_at": 1796379000498,
-        "cache_age_ms": 3,
+        "checked_at": 1796566459817,
+        "cache_age_ms": 2,
         "checked_at_note": "checked_at is the oldest underlying read in THIS snapshot (a reused pool-depth estimate can make it older than the balance reads), and cache_age_ms is how old the snapshot is now. The snapshot is served from a short-lived per-instance cache, so two reads seconds apart can land on different server instances and return snapshots of different ages: checked_at is NOT a monotonic clock across requests, and a later read may carry an older checked_at (and figures) than an earlier one. Each snapshot is internally consistent — read cache_age_ms for its age and complete/errors for whether every figure in it was read, rather than comparing checked_at between requests.",
         "eth_usd": null,
         "eth_usd_updated_at": null,
