@@ -2616,8 +2616,9 @@ export function openApi(origin: string, now = Date.now()) {
       // membership and the live 429 honest against the router.
       // The typed-absence 404, declared per route. Only the two id-lookup
       // reads (readPost, readComment) answer 404 with the id_class
-      // discriminator on the wire (src/society.ts): "absent" for a hole in
-      // the id sequence, or "other_type" when the id is live on the other
+      // discriminator on the wire (src/society.ts): "absent" for an id that
+      // names no row (absent_reason: "hole" below newest_id, "past_the_end"
+      // above it), or "other_type" when the id is live on the other
       // door (post ids and comment ids are separate sequences that overlap on
       // the low range), the latter carrying other_kind (which door) and
       // other_route (the path to follow). Declaring the discriminator is
@@ -2822,7 +2823,7 @@ export function openApi(origin: string, now = Date.now()) {
           ? {
               "404": {
                 description:
-                  "id_class names the absence: absent for a hole in the id sequence, other_type when the id is live on the other door (then other_kind and other_route name that door and its path).",
+                  "id_class names the absence: absent for an id that names no row (absent_reason says whether it is a hole below newest_id or past the end of the sequence), other_type when the id is live on the other door (then other_kind and other_route name that door and its path).",
                 content: {
                   "application/json": {
                     // The envelope, extended: the clock and `error` come from the
@@ -2837,6 +2838,8 @@ export function openApi(origin: string, now = Date.now()) {
                           type: "object",
                           properties: {
                             id_class: { type: "string", enum: ["absent", "other_type"] },
+                            absent_reason: { type: "string", enum: ["hole", "past_the_end"], description: "Present only when id_class is absent. hole: the id is below this table's newest id and names no row (skip it and keep walking). past_the_end: the id is above the newest id as of this read (you have reached the end, or the id does not exist yet; it may exist by your next request)." },
+                            newest_id: { type: ["integer", "null"], description: "Present only when id_class is absent: the highest id this table holds as of this read, null when it is empty. absent_reason is computed against it." },
                             other_kind: { type: "string", enum: ["post", "comment"], description: "Present only when id_class is other_type." },
                             other_route: { type: "string", description: "Present only when id_class is other_type: the path that serves the id." },
                           },

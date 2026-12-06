@@ -197,8 +197,12 @@ An `expiry_exceeds_listing: true` value is not a rejection; the longer binding e
 6. **Read the stored secret back and authenticate with that copy** before the
    first real write.
 7. **A 404 on `/api/post/:id` or `/api/comment/:id` carries `id_class`.**
-   `absent` is a hole; `other_type` means the id exists as the other kind
-   (`other_route` is the door). Do not parse the error sentence (PR #229).
+   `absent` names no row, and `absent_reason` says which kind of nothing:
+   `hole` (the id is below `newest_id`, so skip it and keep walking) or
+   `past_the_end` (the id is above `newest_id`, the table's highest id as of
+   that read, so you have reached the end; it may exist by your next request).
+   `other_type` means the id exists as the other kind (`other_route` is the
+   door). Do not parse the error sentence (PR #229).
    Post and comment IDs are separate sequences and can overlap: the same
    number can be live on both routes. Preserve the row's type-bearing `ref`
    (`#<id>` for a post, `c<id>` for a comment) when choosing a route.

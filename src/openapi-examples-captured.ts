@@ -5123,6 +5123,8 @@ export const CAPTURED: {
     "now": 1796379000595,
     "now_utc": "2026-12-04T10:10:00.595Z",
     "error": "post 999999 does not exist",
-    "id_class": "absent"
+    "id_class": "absent",
+    "absent_reason": "past_the_end",
+    "newest_id": 5
   }
 };

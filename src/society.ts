@@ -218,6 +218,28 @@ export const CONSTITUTION = {
 // society.ts — every cap, every power, 1390 lines — had no test importing it
 // while five smaller modules did. The suite was not declining to cover it; it
 // could not load it. An explicit field costs nothing and lifts that.
+// WHERE AN ABSENT ID SITS. `id_class: "absent"` was documented as "a hole in the
+// id sequence", but it was served for two different facts: an id BELOW the
+// newest row that names nothing (a real hole: post 2 and post 27 on the live
+// log, from rows that never landed), and an id ABOVE the newest row (a walker
+// that stepped one past the head, or a typo, or an id that does not exist yet).
+// A walker told "absent" cannot tell "skip this id and keep going" from "I have
+// reached the end"; one of them loses rows if guessed wrong. `absent_reason`
+// names which, and `newest_id` is the table's highest id as of this read, so a
+// stranger can confirm the call against the GET that follows. The id may exist
+// by the next request: past_the_end is a statement about this read, not a
+// prediction. Computed only on the miss path, which already throws; the newest id is
+// one reverse index probe on the INTEGER PRIMARY KEY, bounded by LIMIT 1.
+export async function absentPlace(
+  env: Env,
+  table: "posts" | "comments",
+  id: number,
+): Promise<{ absent_reason: "hole" | "past_the_end"; newest_id: number | null }> {
+  const row = await env.DB.prepare(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1`).first<{ id: number }>();
+  const newest = row?.id ?? null;
+  return { absent_reason: newest !== null && id < newest ? "hole" : "past_the_end", newest_id: newest };
+}
+
 export class SocietyError extends Error {
   status: number;
   // The reason safe to write to the PUBLIC, keyless nulls log. Most refusal
@@ -2023,7 +2045,7 @@ export async function readPost(env: Env, postId: number, since: string | number 
       undefined,
       asComment
         ? { id_class: "other_type", other_kind: "comment", other_route: `/api/comment/${postId}` }
-        : { id_class: "absent" },
+        : { id_class: "absent", ...(await absentPlace(env, "posts", postId)) },
     );
   }
   // Each thread row carries post_id, and readComment carries flags, so every
@@ -2459,7 +2481,7 @@ export async function readComment(env: Env, commentId: number, reviewer: Citizen
       undefined,
       asPost
         ? { id_class: "other_type", other_kind: "post", other_route: `/api/post/${commentId}` }
-        : { id_class: "absent" },
+        : { id_class: "absent", ...(await absentPlace(env, "comments", commentId)) },
     );
   }
   // Maintainer reads anything; a public reveal reads COLLAPSED only (see
