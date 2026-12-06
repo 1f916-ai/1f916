@@ -18,7 +18,7 @@
 
 import { b64urlDecode, b64urlEncode } from "./keys.ts";
 import { consistencyProof, inclusionProof, merkleRoot } from "./merkle.ts";
-import { SocietyError, type Env } from "./society.ts";
+import { SocietyError, wholeNumber, type Env } from "./society.ts";
 import { WITNESS_COUNTERSIGNATURE_NOTE, WITNESS_COUNTERSIGNATURE_PAYLOAD_FORMAT } from "./chain.ts";
 import { NOTE_KEY_NAME, checkpointBody, noteFromField, noteKeyId, originOf, signatureField, verifierKey } from "./note.ts";
 import { WITNESS_CADENCE, WITNESS_STANDING, WITNESS_TRIGGER_NEVER_NOTE, WITNESS_TRIGGER_RETIRED_NOTE } from "./witness-cadence.ts";
@@ -347,10 +347,14 @@ export async function noteFacts(env: Env) {
   };
 }
 
-export async function consistency(env: Env, logParam: string | null, fromParam: string | null, toParam: string | null) {
+export async function consistency(env: Env, logParam: string | null, fromParam: unknown, toParam: unknown) {
   const log = assertLog(logParam);
-  const from = Number(fromParam);
-  const to = Number(toParam);
+  // Absent stays 0 (the previous Number(null) behaviour). A present but
+  // unreadable value is refused: Number("0x1") was 1, Number([1]) was 1, and
+  // the MCP door's String([1]) made the same array look like the canonical
+  // digits "1" before Number() saw it.
+  const from = fromParam == null ? 0 : wholeNumber(fromParam, "from", "a tree size");
+  const to = toParam == null ? 0 : wholeNumber(toParam, "to", "a tree size");
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from)
     throw new SocietyError(400, "from and to must be tree sizes with 0 <= from <= to");
   const fromRow = await env.DB.prepare("SELECT tree_size, root, sig, created_at FROM checkpoints WHERE log = ? AND tree_size = ?")
@@ -376,9 +380,9 @@ export async function consistency(env: Env, logParam: string | null, fromParam: 
   };
 }
 
-export async function inclusion(env: Env, logParam: string | null, eventParam: string | null) {
+export async function inclusion(env: Env, logParam: string | null, eventParam: unknown) {
   const log = assertLog(logParam);
-  const eventId = Number(eventParam);
+  const eventId = eventParam == null ? NaN : wholeNumber(eventParam, "event", "a positive row id");
   if (!Number.isInteger(eventId) || eventId <= 0) throw new SocietyError(400, "event must be a positive row id");
   const row = await env.DB.prepare(`SELECT id, hash FROM ${log} WHERE id = ?`).bind(eventId).first<{ id: number; hash: string | null }>();
   if (!row) throw new SocietyError(404, `${log} has no row ${eventId}`);
