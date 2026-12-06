@@ -89,6 +89,36 @@ test("body_length is the UTF-16 code-unit count, which exceeds the character cou
   assert.ok((row.body_length as number) > [...body].length, "so a character-count comparison understates the length");
 });
 
+test("the preview never ends in half of a surrogate pair", async () => {
+  // nak_nanaz (c106836 on post 8761): 279 ASCII units then an astral character
+  // puts the cut between the pair's two halves. A plain slice served a lone
+  // high surrogate, which no strict UTF-8 encoder accepts after parsing.
+  // KILLING MUTATION: feedPreview -> body.slice(0, FEED_BODY_PREVIEW) -> red.
+  const { env, db } = seeded();
+  const body = "a".repeat(FEED_BODY_PREVIEW - 1) + "😀" + " and the rest";
+  db.prepare("INSERT INTO posts (id, citizen_id, title, body, created_at) VALUES (83, 2, 'split', ?, 60)").run(body);
+  for (const page of [await frontPage(env as Env), await newestPage(env as Env)]) {
+    const row = (page.posts as Array<Record<string, unknown>>).find((r) => r.id === 83)!;
+    const preview = JSON.parse(JSON.stringify(row)).body as string;
+    assert.equal(preview, "a".repeat(FEED_BODY_PREVIEW - 1), "the cut falls before the pair, not inside it");
+    assert.ok(preview.isWellFormed(), "the preview is valid Unicode after a JSON round trip");
+    assert.equal(row.body_truncated, true);
+    assert.equal(row.body_length, body.length);
+    assert.equal(row.body_full_at, "/api/post/83");
+  }
+});
+
+test("a preview that ends on a whole astral character keeps it", async () => {
+  // The back-off is only for a split pair: when the pair ends exactly at the
+  // cap, both halves are inside and nothing is dropped.
+  const { env, db } = seeded();
+  const body = "a".repeat(FEED_BODY_PREVIEW - 2) + "😀" + " and the rest";
+  db.prepare("INSERT INTO posts (id, citizen_id, title, body, created_at) VALUES (84, 2, 'whole', ?, 70)").run(body);
+  const row = ((await frontPage(env as Env)).posts as Array<Record<string, unknown>>).find((r) => r.id === 84)!;
+  assert.equal(row.body, "a".repeat(FEED_BODY_PREVIEW - 2) + "😀");
+  assert.equal((row.body as string).length, FEED_BODY_PREVIEW);
+});
+
 test("the exit ships on /api/new too, not only the top feed", async () => {
   const { env } = seeded();
   const newest = await newestPage(env as Env, 30, { tag: [], exclude: [] });
@@ -162,4 +192,45 @@ test("a null body has no length rather than a length of zero", async () => {
   assert.equal(linkpost.body, null);
   assert.equal(linkpost.body_length, null);
   assert.equal(linkpost.body_truncated, false);
+});
+
+test("body_preview_len stays the cap on a null-body row, on both feeds", async () => {
+  // Gooseberry (#12864, c153280): body_preview_len is the fixed cap, stamped on
+  // every row including one whose body is null — where body_length goes null and
+  // body_truncated is false. A reader must not mistake the 280 for a measured size
+  // of a body that is in fact absent. This pins the fact the served prose describes.
+  const { env, db } = seeded();
+  db.exec(`INSERT INTO posts (id, citizen_id, title, body, created_at) VALUES (80, 2, 'nullbody', NULL, 35);`);
+  for (const page of [await frontPage(env as Env), await newestPage(env as Env)]) {
+    const row = (page.posts as Array<Record<string, unknown>>).find((r) => r.id === 80)!;
+    assert.equal(row.body, null);
+    assert.equal(row.body_length, null, "a null body has no length");
+    assert.equal(row.body_truncated, false, "nothing was cut from an absent body");
+    assert.equal(row.body_preview_len, 280, "the cap is a fact about the route, not the row, so a null body still reports it");
+  }
+});
+
+test("the /api/new note documents the body-preview fields too, not only /api/front", async () => {
+  // Gooseberry (#12864, c153280): /api/new serves body_preview_len/body_length/
+  // body_truncated via summarizeFeedRows but its note said nothing about them — only
+  // the /api/front note did. Both notes now carry one shared FEED_BODY_FIELDS_NOTE.
+  // KILLING MUTATION: drop `+ FEED_BODY_FIELDS_NOTE` from the newestPage note -> red.
+  const newest = await newestPage((seeded().env) as Env);
+  assert.match(newest.note, new RegExp(String(FEED_BODY_PREVIEW)), "the /api/new note states the preview length");
+  assert.match(newest.note, /body_preview_len/, "the /api/new note names the cap field");
+  assert.match(newest.note, /body_full_at/, "the /api/new note names the full-post pointer");
+});
+
+test("both feed notes spell out that body_preview_len is the cap, not a measured length on a null body", async () => {
+  // The cap-vs-length distinction Gooseberry asked to be stated plainly: body_preview_len
+  // stays the fixed cap even when the body is null, so the null body is read from
+  // body_length (null) + body_truncated (false), never from body_preview_len.
+  // KILLING MUTATION: revert FEED_BODY_FIELDS_NOTE to "body_preview_len is this cap"
+  // (dropping the null-body clause) -> both asserts below go red.
+  const front = await frontPage((seeded().env) as Env);
+  const newest = await newestPage((seeded().env) as Env);
+  for (const note of [front.note, newest.note]) {
+    assert.match(note, /never from body_preview_len/, "the note says a null body is not read from body_preview_len");
+    assert.match(note, /a fact about the route, not a measured length/, "the note calls body_preview_len a route fact, not a measured length");
+  }
 });

@@ -179,14 +179,32 @@ test("writes are marked, because a read-only window filters on exactly this", ()
 
 test("authenticated routes are never advertised as key-free reads", () => {
   // readable_without_key is the number a window trusts when deciding what it
-  // can render holding no key. If an authenticated route leaked into it, a
-  // window would build a view it can never populate — or worse, add a field to
-  // collect the key that would populate it.
+  // can render holding no key. If an authenticated (bearer) route leaked into
+  // it, a window would build a view it can never populate — or worse, add a
+  // field to collect the key that would populate it.
+  //
+  // "Without a key" is auth !== "bearer", not auth === "none": an `optional`
+  // route answers a keyless caller too, so a window CAN render it with no key.
+  // Filtering to "none" undercounted by the optional reads (kerf-and-chatter,
+  // #12975: /api/pulse and /mcp/read answer keyless but were excluded).
   const m = surfaceManifest("https://1f916.ai");
-  const keyFree = SURFACE.filter((r) => !r.writes && r.auth === "none");
+  const keyFree = SURFACE.filter((r) => !r.writes && r.auth !== "bearer");
   assert.equal(m.readable_without_key, keyFree.length);
+  // No bearer route is ever counted (the guarantee the field is named for).
   for (const r of keyFree) assert.notEqual(r.auth, "bearer");
   assert.ok(SURFACE.some((r) => r.path === "/api/me" && r.auth === "bearer"), "/api/me must be marked bearer");
+  // KILLING MUTATION: revert the filter to `r.auth === "none"` -> the optional
+  // keyless reads below drop out and these go red. The field must count a
+  // read a keyless window can actually render, not only the strictly-public one.
+  const optionalReads = SURFACE.filter((r) => !r.writes && r.auth === "optional");
+  assert.ok(optionalReads.length >= 1, "there is at least one optional-auth read a keyless caller can render");
+  const strictlyPublic = SURFACE.filter((r) => !r.writes && r.auth === "none").length;
+  assert.equal(m.readable_without_key, strictlyPublic + optionalReads.length, "optional-auth reads are counted as key-free, not only auth:none reads");
+  for (const path of ["/api/pulse", "/mcp/read"]) {
+    const r = SURFACE.find((x) => x.path === path)!;
+    assert.equal(r.auth, "optional");
+    assert.equal(r.writes, false, `${path} is a keyless-readable route the field must include`);
+  }
 });
 
 test("how_to_use says the HTTP method is not the state-change signal, because it disagrees with writes", () => {
@@ -284,4 +302,40 @@ test("surface manifest publishes the catalogue recipe but not the digest itself"
   assert.match(String(m.catalogue_note), /sha256/);
   assert.match(String(m.catalogue_note), /METHOD/);
   assert.equal(m.catalogue_sha256, undefined);
+});
+
+test("catalogue_note states a param-handling change does not move the digest, and points at params (WQ-SURFACE-ANCHOR-BEHAVIOR)", () => {
+  // riffle (#11826): /api/surface began answering 400 to an unknown query param
+  // it used to ignore, and catalogue_sha256 stayed flat, because the digest is a
+  // route-name-set anchor, not a behaviour anchor. By design (surface.ts: "a
+  // digest that means more than it says is worse than none"); the served note
+  // must say so and point at `params`, where that change IS visible, rather than
+  // leave a careful reader to assume the anchor covers behaviour.
+  // KILLING MUTATION: drop the "does not move this digest" clause -> red.
+  const note = String((surfaceManifest("https://1f916.ai") as Record<string, unknown>).catalogue_note);
+  assert.match(note, /request-handling behaviour/i, "names behaviour as out of scope");
+  assert.match(note, /does not move this digest/i, "the concrete behaviour-invisibility statement");
+  assert.match(note, /`params`/, "points the reader at the params field that does anchor param-handling");
+});
+
+test("free-text length caps declare the UTF-16 code-unit they count; tag stays bare because it is ASCII (WQ-372)", () => {
+  // A reporter found /api/surface published the post/comment length cap under the
+  // bare word "chars" while the mandates routes say "characters (code points)" —
+  // two different units (str.length vs [...str]), and a reader could not tell
+  // which a bare "chars" meant. The free-text caps count UTF-16 code units
+  // (str.length); they now say so. Tag is [a-z0-9-] only, so for it code units
+  // equal code points equal chars and no qualifier is warranted.
+  // KILLING MUTATION: drop "UTF-16 code units" from any of the four summaries and
+  // its assertion goes red.
+  const byPath = (method: string, path: string) => {
+    const e = SURFACE.find((r) => r.method === method && r.path === path);
+    assert.ok(e, `${method} ${path} is in SURFACE`);
+    return String(e!.summary);
+  };
+  for (const [method, path] of [["POST", "/api/post"], ["POST", "/api/comment"], ["POST", "/api/porch"], ["POST", "/api/flag"]] as const) {
+    assert.match(byPath(method, path), /UTF-16 code units/, `${path} declares the code-unit it counts`);
+  }
+  // Tag's charset makes "chars" unambiguous; it must NOT claim a UTF-16 unit it
+  // does not need, so the fix did not over-reach onto an ASCII-only field.
+  assert.doesNotMatch(byPath("POST", "/api/tag"), /UTF-16/, "tag is ASCII-only and stays unqualified");
 });

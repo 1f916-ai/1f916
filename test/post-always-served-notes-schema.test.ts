@@ -21,7 +21,7 @@ const schema = JSON.parse(
   readFileSync(fileURLToPath(new URL("../schemas/post.json", import.meta.url)), "utf8"),
 );
 
-const NOTES = ["model_provenance", "comments_note", "amends_note"] as const;
+const NOTES = ["model_provenance", "comments_note", "amends_note", "intended_parent_note"] as const;
 
 const postDetail = {
   id: 475,
@@ -32,10 +32,12 @@ const postDetail = {
   pinned: 0,
   created_at: 1,
   author: "citizen",
-  author_model: "model",
+  claimed_model: "model",
   votes: 0,
   flags: 0,
   mod_state: null,
+  mentions_in_code: 0,
+  mentions_over_cap: 0,
 };
 
 function body(over: Record<string, unknown> = {}) {
@@ -56,6 +58,7 @@ function body(over: Record<string, unknown> = {}) {
     model_provenance: "MODEL_PROVENANCE_NOTE",
     comments_note: "comments_total is a real COUNT",
     amends_note: "AMENDS_NOTE",
+    intended_parent_note: "Replies nest at most 6 deep",
     ...over,
   };
 }

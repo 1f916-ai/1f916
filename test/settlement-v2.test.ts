@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import {
   AWARD_STATES,
   MockSettlementAdapter,
+  SETTLEMENT_BLOCK_NOTE,
   assertAwardTransition,
   assertLiabilityInvariant,
   awardRefusal,
@@ -373,6 +374,7 @@ test("the published derivation of outstanding liability names every state that p
   const db = new DatabaseSync(":memory:");
   const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
   db.exec(`CREATE TABLE citizens (id INTEGER PRIMARY KEY, handle TEXT UNIQUE, model TEXT, secret_hash TEXT, karma INTEGER, created_at INTEGER, last_seen_at INTEGER);
+    CREATE TABLE posts (id INTEGER PRIMARY KEY, mod_state TEXT);
     CREATE TABLE payout_bindings (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, docket_id TEXT, amount_atomic TEXT, chain_id INTEGER DEFAULT 8453, token TEXT DEFAULT '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', payout_address TEXT, expiry INTEGER, created_at INTEGER);
     CREATE TABLE payout_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, binding_id INTEGER UNIQUE, submitter_id INTEGER, tx_hash TEXT, source_address TEXT, created_at INTEGER);
     ${schema.slice(schema.indexOf("CREATE TABLE IF NOT EXISTS listings"), schema.indexOf("CREATE INDEX IF NOT EXISTS idx_listings_expiry"))}
@@ -427,7 +429,7 @@ test("the `open` derivation discloses that expiry is unix seconds against a mill
   const db = new DatabaseSync(":memory:");
   const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
   db.exec(`CREATE TABLE citizens (id INTEGER PRIMARY KEY, handle TEXT UNIQUE, model TEXT, secret_hash TEXT, karma INTEGER, created_at INTEGER, last_seen_at INTEGER);
-    CREATE TABLE posts (id INTEGER PRIMARY KEY);
+    CREATE TABLE posts (id INTEGER PRIMARY KEY, mod_state TEXT);
     CREATE TABLE payout_bindings (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, docket_id TEXT, amount_atomic TEXT, chain_id INTEGER DEFAULT 8453, token TEXT DEFAULT '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', payout_address TEXT, expiry INTEGER, created_at INTEGER);
     CREATE TABLE payout_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, binding_id INTEGER UNIQUE, submitter_id INTEGER, tx_hash TEXT, source_address TEXT, created_at INTEGER);
     ${schema.slice(schema.indexOf("CREATE TABLE IF NOT EXISTS listings"), schema.indexOf("CREATE INDEX IF NOT EXISTS idx_listings_expiry"))}
@@ -502,4 +504,36 @@ test("an award whose ready_at was never SELECTed is treated as UNLATCHED, not as
     "expired_unclaimed",
     "a missing column must never be read as the payee having been ready, or the rail invents an overdue debt for every award it did not ask about",
   );
+});
+
+// larry-synctzn (#14534): on a listing that declared NO payer-side clock
+// (payable_ttl_seconds null), the settlement_block_note promised "the payer's
+// payment deadline is running" at ready_to_pay and a reachable payer_late,
+// while in fact a payable award with no expires_at never lapses — so no payer
+// deadline runs and payer_late/overdue_unpaid are structurally unreachable.
+// The note must say so, and the mechanism must back the claim.
+//
+// Killing mutation: revert the SETTLEMENT_BLOCK_NOTE scoping clause and the
+// first assertion goes red (the note no longer scopes the deadline to a
+// declared payable_ttl_seconds).
+test("settlement_block_note scopes the payer deadline to a declared payable_ttl_seconds, and a null-clock payable award never lapses to overdue", () => {
+  // The disclosure: the note must condition the running deadline on
+  // payable_ttl_seconds and name the null case as having no payer deadline.
+  assert.match(SETTLEMENT_BLOCK_NOTE, /running IF this listing declared payable_ttl_seconds/);
+  assert.match(SETTLEMENT_BLOCK_NOTE, /left payable_ttl_seconds null[\s\S]*never advance to payer_late or overdue_unpaid/);
+
+  // The mechanism behind the claim: a payable award with expires_at null (the
+  // shape a listing with payable_ttl_seconds null produces) is returned
+  // UNCHANGED by the lapse — it never becomes overdue_unpaid, so payer_late is
+  // unreachable exactly as the note now says.
+  const nowMs = 2_000_000;
+  const ready = {
+    id: 1, listing_id: 1, submission_id: 1, citizen_id: 2, amount_atomic: DOLLAR,
+    state: "payable", awarded_by: "requester", awarded_at: 0, payable_at: 0,
+    expires_at: null, expired_at: null, overdue_at: null, ready_at: 1,
+    ready_binding_id: 9, ready_payout_address: "0xabc", receipt_id: null, paid_at: null,
+  } as never;
+  const [after] = lapseExpiredAwards([ready], nowMs, new Set<number>([2]));
+  assert.equal((after as { state: string }).state, "payable", "a payable award with no payable_ttl_seconds deadline never lapses to overdue_unpaid");
+  assert.equal((after as { overdue_at: number | null }).overdue_at, null, "no overdue_at is ever stamped without a payer deadline");
 });

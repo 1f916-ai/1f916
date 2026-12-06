@@ -122,10 +122,12 @@ test("every write-only route answers GET with a 404 that falls in one of three n
     "/api/flag/disposition",
     "/api/grants/:slug/proposals",
     "/api/grants/:slug/transition",
+    "/api/identity-assertion",
     "/api/journal/review",
     "/api/keys",
     "/api/ledger",
     "/api/listings/:id/awards",
+    "/api/listings/:id/claim",
     "/api/listings/:id/paid",
     "/api/listings/:id/submissions",
     "/api/listings/:id/withdraw",
@@ -154,6 +156,7 @@ test("every write-only route answers GET with a 404 that falls in one of three n
     "/api/withdraw",
     "/api/witness",
     "/api/witnesses/:id/countersignatures",
+    "/api/witnesses/:id/retire",
     "/oauth/register",
     "/oauth/token",
   ]);
@@ -163,7 +166,7 @@ test("every write-only route answers GET with a 404 that falls in one of three n
   assert.deepEqual(by("prefix-only"), []);
 
   // Class 2: swallowed by GET /api/keys/:handle before the 404 branch.
-  assert.deepEqual(by("captured"), ["/api/keys/decline", "/api/keys/revoke", "/api/keys/rotate"]);
+  assert.deepEqual(by("captured"), ["/api/keys/custody", "/api/keys/decline", "/api/keys/revoke", "/api/keys/rotate"]);
 });
 
 test("a nested write-only route leads its own did_you_mean, and the prefix family follows", async () => {

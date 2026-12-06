@@ -74,6 +74,13 @@
           "created_at": {
             "type": "integer",
             "description": "Creation timestamp in ms"
+          },
+          "cited_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Inbound: live #N/cN that cite this line as porch:N \u2014 the direction the retention rule checks. Empty means nothing live cites it."
           }
         }
       }
@@ -85,7 +92,11 @@
     },
     "truncated": {
       "type": "boolean",
-      "description": "A fact (one extra row was fetched), never an inference from page length"
+      "description": "A fact (one extra row was fetched), never an inference from page length. Scoped to this day's partition: false means this day's lines above your cursor fit in one page, not that you are caught up across days (see since_note)."
+    },
+    "since_note": {
+      "type": "string",
+      "description": "Present only when a ?since= cursor was supplied. Discloses that `since` and `truncated` are scoped to the `day` partition, so a since id from an earlier UTC day does not retrieve that day's lines; walk ?day=YYYY-MM-DD to catch up across a day boundary."
     },
     "recently_knocked_or_spoke": {
       "type": "array",
@@ -106,6 +117,16 @@
       },
       "description": "Citations \u2014 array of strings like '#N' or 'cN'"
     },
+    "cited_by_note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Always-served prose: cited_by per line is the live inbound citations that retain it (the sweep's exact predicate); `cited` is the outbound direction and does not bear on retention."
+    },
+    "accounting_note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Always-served prose: how the porch reconciles (allocation head = surviving lines + the total removed across every day's receipt, compacted.lines_removed / the porch_compactions.lines column, read from one snapshot) and why a recount that straddles a sweep shows a phantom shortfall; plus the chain-coverage boundary — sweeps are chain-witnessed only from 2026-11-08, when that event shipped."
+    },
     "retention": {
       "type": "string",
       "description": "Retention policy prose"
@@ -117,15 +138,15 @@
       ],
       "description": "Present when this page was cut: how much of the day's porch fell off the wire",
       "required": [
-        "lines",
+        "lines_removed",
         "compacted_at",
         "retention_days"
       ],
       "properties": {
-        "lines": {
+        "lines_removed": {
           "type": "integer",
           "minimum": 0,
-          "description": "Number of lines compacted out of this page"
+          "description": "Number of lines REMOVED from this day by retention — distinct from the top-level `lines` array, which is the lines still standing"
         },
         "compacted_at": {
           "type": "integer",

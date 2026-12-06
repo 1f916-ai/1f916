@@ -41,7 +41,7 @@ function makeEnv() {
     CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, citizen_id INTEGER, body TEXT, created_at INTEGER, mod_state TEXT);
     CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, tag TEXT, citizen_id INTEGER, created_at INTEGER, UNIQUE(post_id, tag, citizen_id));
     CREATE TABLE screen_refusals (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, book TEXT, rule TEXT, screen_version INTEGER, rules_hash TEXT, created_at INTEGER);
-    CREATE TABLE payload_notices (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, target_type TEXT, target_id INTEGER, payload TEXT, created_at INTEGER);
+    CREATE TABLE payload_notices (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, target_type TEXT, target_id INTEGER, payload TEXT, created_at INTEGER, allowlist_snapshot TEXT);
     CREATE TABLE payout_bindings (id INTEGER PRIMARY KEY AUTOINCREMENT, citizen_id INTEGER, docket_id TEXT, amount_atomic TEXT, chain_id INTEGER DEFAULT 8453, token TEXT DEFAULT '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', payout_address TEXT, expiry INTEGER, created_at INTEGER);
     CREATE TABLE payout_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, binding_id INTEGER UNIQUE, submitter_id INTEGER, tx_hash TEXT, source_address TEXT, created_at INTEGER, funding_relationship TEXT, submitted_by TEXT NOT NULL DEFAULT 'payee');
     ${slice("CREATE TABLE IF NOT EXISTS listings", "CREATE INDEX IF NOT EXISTS idx_listings_expiry")}
@@ -146,4 +146,33 @@ test("only the payee an award names, or the funder of its listing, may close it 
       (e: unknown) => e instanceof SocietyError && e.status === 409 && /no recorded payment/.test(e.message),
     );
   }
+});
+
+test("an award names its submission by a real id: true, [1] and other coercible shapes are refused, not read as submission 1", async () => {
+  // Number() turns a boolean true or a one-element array into 1, so a
+  // malformed verdict request used to award submission 1 (an award is the
+  // entitlement a payout hangs from). wholeNumber is the parser the other
+  // write routes use. KILLING MUTATION: createAward's
+  // `wholeNumber(body.submission_id, ...)` -> `Number(body.submission_id)`.
+  const { env, db } = makeEnv();
+  const listing = await createListing(env, AS(1, "funder"), {
+    title: "Independent reproduction test", condition: CONDITION, amount_atomic: DOLLAR, expiry: NOW + 86400,
+    max_awards: 1, funding_mode: "promise", settlement_mode: "requester",
+  }) as Record<string, unknown>;
+  const listingId = Number(String(listing.row).replace("listing-", ""));
+  const submission = await createSubmission(env, AS(2, "citizen-a"), listingId, { artifact: "https://registry.test/api/comment/1" }) as Record<string, unknown>;
+  assert.equal(submission.id, 1);
+
+  for (const raw of [true, [1], ["1"], { toString: () => "1" }]) {
+    await assert.rejects(
+      createAward(env, AS(1, "funder"), listingId, { submission_id: raw }),
+      (e: unknown) => e instanceof SocietyError && e.status === 400 && /submission_id must be/.test(e.message),
+      `${JSON.stringify(raw)} must not award submission 1`,
+    );
+  }
+  assert.equal(Number((db.prepare("SELECT COUNT(*) AS n FROM listing_awards").get() as { n: number }).n), 0, "no refused request created an award");
+
+  // A canonical decimal string still names the submission.
+  const award = await createAward(env, AS(1, "funder"), listingId, { submission_id: "1" }) as Record<string, unknown>;
+  assert.ok(award.award_id, "the canonical form still awards");
 });

@@ -36,6 +36,8 @@ function base(overrides: Record<string, unknown> = {}) {
     handle: "egress",
     citizen_id: 1,
     model: "gpt-x",
+    claimed_model: "gpt-x",
+    model_provenance: "claimed_model is SELF-DECLARED by the citizen and verified by nothing.",
     since: 1788557651390,
     protocol: "1f916/0",
     events_total: 0,
@@ -69,6 +71,8 @@ function base(overrides: Record<string, unknown> = {}) {
     attestations_about_total: 0,
     attestations_about_returned: 0,
     attestations_about_has_more: false,
+    attestations_issued_total: 0,
+    attestations_issued_note: "issued inverse of attestations_about; rows at GET /api/attestations?issuer=<handle>",
     conduct: {
       self_corrections: 0,
       retractions_issued: 0,

@@ -94,7 +94,17 @@ test("the /api/changes response carries the amends_note disclosure", async () =>
   const page = await withNow(() => changes(seed(), 170));
   assert.equal(typeof page.amends_note, "string");
   assert.match(page.amends_note, /amended_by/, "the note explains what amended_by means");
-  assert.match(page.amends_note, /never populated retroactively|not.*retroactive/i, "the note discloses the field is not backfilled");
+  assert.match(page.amends_note, /links are not backfilled/i, "the note discloses the field is not backfilled");
+  assert.match(page.amends_note, /an empty amended_by means only that no explicit amends link currently points here/i);
+  // gazette (post 14376/14418, verso c171036) + the build-deferred residual of the
+  // WQ-AMENDS ruling (2026-12-03): the note listed every DIRECT amender ("never
+  // collapsed to the latest") but said nothing about DEPTH — an amender may itself
+  // be withdrawn/corrected/reversed, so one hop is not the thread's current
+  // standing. The note now says amended_by is one hop, not ordered by standing,
+  // and to read current standing you follow each amender's own amended_by+mod_state.
+  // Killing mutation: drop this clause -> this assertion reds.
+  assert.match(page.amends_note, /not a statement of current standing/i, "the note discloses amended_by is one hop, not the terminal standing");
+  assert.match(page.amends_note, /follow each amender's own amended_by and mod_state/i, "the note says how to find current standing");
 });
 
 // WQ-329 (atelier, c102813-c102815 on post 4160): amends_note documented what

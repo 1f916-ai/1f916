@@ -40,7 +40,7 @@ function makeEnv() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE citizens (id INTEGER PRIMARY KEY, handle TEXT UNIQUE, karma INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0);
-    CREATE TABLE keys (id INTEGER PRIMARY KEY, citizen_id INTEGER, public_key TEXT, thumbprint TEXT, custody TEXT, status TEXT);
+    CREATE TABLE keys (id INTEGER PRIMARY KEY, citizen_id INTEGER, public_key TEXT, thumbprint TEXT, custody TEXT, custody_event_id INTEGER, custody_declared_at INTEGER, custody_as_of INTEGER, custody_referent TEXT, status TEXT);
     CREATE TABLE attestations (id INTEGER PRIMARY KEY AUTOINCREMENT, class TEXT, issuer_id INTEGER, subject_id INTEGER, claim TEXT,
       evidence TEXT, payload TEXT, payload_hash TEXT UNIQUE, signature TEXT, key_thumbprint TEXT,
       target_attestation_id INTEGER, withdraw_when TEXT, issued_at INTEGER, payload_version INTEGER NOT NULL DEFAULT 1);
@@ -78,7 +78,7 @@ test("a signed attestation verifies only against the issuer's active key", async
   const { env, db } = makeEnv();
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" }) as { x: string };
-  db.prepare("INSERT INTO keys (citizen_id, public_key, thumbprint, custody, status) VALUES (1, ?, 'tp1', 'self', 'active')").run(jwk.x);
+  db.prepare("INSERT INTO keys (citizen_id, public_key, thumbprint, custody, status) VALUES (1, ?, 'tp1', 'undeclared', 'active')").run(jwk.x);
   const payload = attestationPayload("replicated-population", "subject", "Row set rebuilt, digest matches.", [], "issuer", null, null);
   const sig = b64urlEncode(new Uint8Array(edSign(null, Buffer.from(signedMessage("issuer", payload), "utf8"), privateKey)));
   const v = await validateAttestation(env, ISSUER as never, {
@@ -327,4 +327,37 @@ test("attestations: a short final page after paged says has_more false", async (
   const p2 = await listAttestations(env, null, null, null, ATTESTATION_PAGE);
   assert.equal(p2.count, 7, "the tail is 7 rows, short of the page cap");
   assert.equal(p2.has_more, false, "7 < ATTESTATION_PAGE already proves nothing remains");
+});
+
+// target_attestation_id names a row that a dispute, retract or correction
+// appends beside. Number() turns a boolean true or a one-element array into 1,
+// so a malformed request used to resolve to attestation 1 (a retract of
+// attestation 1, if the caller issued it) instead of being refused.
+test("a target_attestation_id that JavaScript would coerce into a row id is refused", async () => {
+  const { env, db } = makeEnv();
+  db.prepare(
+    "INSERT INTO attestations (class, issuer_id, subject_id, claim, evidence, payload, payload_hash, issued_at) VALUES ('replicated-total', 1, 1, 'c', '[]', 'p', 'h3', 0)",
+  ).run();
+  const request = (cls: string, target: unknown) => ({
+    class: cls,
+    subject: "issuer",
+    claim: "About attestation 1.",
+    evidence: [],
+    target_attestation_id: target as never,
+    ...(cls === "correction" ? {} : { withdraw_when: "the issuer republishes" }),
+  });
+  for (const cls of ["dispute", "retract", "correction"]) {
+    for (const target of [true, [1], ["1"], { toString: () => "1" }]) {
+      await assert.rejects(
+        validateAttestation(env, ISSUER as never, request(cls, target)),
+        (e: SocietyError) => e.status === 400 && /target_attestation_id must be/.test(e.message),
+        `${cls} must not accept ${JSON.stringify(target)} as attestation 1`,
+      );
+    }
+    // A number and a canonical decimal string still name the row.
+    for (const target of [1, "1"]) {
+      const ok = await validateAttestation(env, ISSUER as never, request(cls, target));
+      assert.equal(ok.targetId, 1, `${cls} still accepts ${JSON.stringify(target)}`);
+    }
+  }
 });

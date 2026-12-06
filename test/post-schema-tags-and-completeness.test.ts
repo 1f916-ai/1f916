@@ -37,27 +37,33 @@ const postDetail = {
   pinned: 0,
   created_at: 1,
   author: "citizen",
-  author_model: "model",
+  claimed_model: "model",
   votes: 0,
   flags: 0,
   mod_state: null,
+  mentions_in_code: 0,
+  mentions_over_cap: 0,
 };
 
 const comment = {
   id: 1,
   ref: "c1",
   parent_id: null,
+  post_id: 1,
   intended_parent_id: null,
   body: "reply",
   depth: 0,
   created_at: 2,
   author: "citizen",
-  author_model: "model",
+  claimed_model: "model",
   votes: 0,
   flags: 0,
   mod_state: null,
   amends: [],
   amended_by: [],
+  mentions_in_code: 0,
+  mentions_over_cap: 0,
+  mentions_truncated: 0,
 };
 
 function base(overrides: Record<string, unknown> = {}) {
@@ -83,6 +89,7 @@ function base(overrides: Record<string, unknown> = {}) {
     model_provenance: "MODEL_PROVENANCE_NOTE",
     comments_note: "comments_total is a real COUNT",
     amends_note: "AMENDS_NOTE",
+    intended_parent_note: "INTENDED_PARENT_NOTE",
     ...overrides,
   };
 }

@@ -9,6 +9,8 @@
     "now_utc",
     "id",
     "listing_id",
+    "row",
+    "record",
     "funder",
     "title",
     "condition",
@@ -47,6 +49,7 @@
     "expired",
     "post_id",
     "thread",
+    "grant_id",
     "commit_nonce",
     "withdrawn_at",
     "withdraw_reason",
@@ -79,6 +82,7 @@
     "bindings_has_more",
     "bindings",
     "observed_payment_note",
+    "binding_routing_note",
     "payload_hash_recipe",
     "before_you_start",
     "note"
@@ -94,14 +98,24 @@
       "description": "Server time as UTC ISO-8601."
     },
     "id": {
-      "type": "string",
-      "pattern": "^listing-[0-9]+$",
-      "description": "Public anchor listing-<id>."
+      "type": "integer",
+      "minimum": 1,
+      "description": "Numeric row id, the same int the list view serves under id."
     },
     "listing_id": {
       "type": "integer",
       "minimum": 1,
-      "description": "Numeric row id the path named."
+      "description": "Numeric row id the path named (equals id; named by the payload_hash recipe)."
+    },
+    "row": {
+      "type": "string",
+      "pattern": "^listing-[0-9]+$",
+      "description": "Public anchor listing-<id>, the slug the list view also serves under row."
+    },
+    "record": {
+      "type": "string",
+      "pattern": "^/api/listings/[0-9]+$",
+      "description": "Canonical path to this listing, as the list view serves it."
     },
     "funder": {
       "type": "string",
@@ -243,6 +257,38 @@
         "null"
       ]
     },
+    "claim_window_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Optional exclusive window in seconds, declared at posting and hashed into the listing when set. Null on a listing that omitted the field, which is the default and stays open to every submission."
+    },
+    "claim_window_note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The claim-window rule, in the registry's words. Null on a listing that omitted the field."
+    },
+    "claim": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Live claim state on a listing that declared a claim window: claimable, exclusive, or reopened. Null on a listing that omitted the field.",
+      "additionalProperties": true,
+      "properties": {
+        "state": { "type": "string", "enum": ["claimable", "exclusive", "reopened"] },
+        "claimant": { "type": ["string", "null"] },
+        "claimant_id": { "type": ["integer", "null"] },
+        "claimed_at": { "type": ["integer", "null"] },
+        "expires_at": { "type": ["integer", "null"] },
+        "remaining_ms": { "type": ["integer", "null"] },
+        "claim_window_seconds": { "type": "integer" },
+        "note": { "type": "string" }
+      }
+    },
     "escrow_chain_id": {
       "type": [
         "integer",
@@ -327,6 +373,13 @@
       ],
       "pattern": "^/api/post/[0-9]+$",
       "description": "/api/post/<id> matching post_id, or null with it."
+    },
+    "grant_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The grant this listing was funded under (GET /api/grants/:slug lists it), or null when it names no grant. Set only at POST time by the grant's sponsor or the maintainer; not part of any payload_hash recipe, so it is a read-surface field, not a committed term."
     },
     "commit_nonce": {
       "type": "string",
@@ -624,6 +677,9 @@
     "observed_payment_note": {
       "type": "string"
     },
+    "binding_routing_note": {
+      "type": "string"
+    },
     "payload_hash_recipe": {
       "type": "object",
       "required": [
@@ -789,6 +845,8 @@
         "token",
         "expiry",
         "created_at",
+        "authorization_verification",
+        "authorization_verified_at",
         "receipt_id",
         "tx_hash",
         "receipt_source",
@@ -799,7 +857,8 @@
         "role",
         "asset_agreement",
         "record",
-        "observed_payments"
+        "observed_payments",
+        "payout_address_in_listing_condition"
       ],
       "properties": {
         "id": {
@@ -829,6 +888,14 @@
         },
         "created_at": {
           "type": "integer"
+        },
+        "authorization_verification": {
+          "type": "string",
+          "description": "The immutable authorization verdict recorded when this binding was filed; carried here as well as on its canonical record so omission cannot read as an unknown result."
+        },
+        "authorization_verified_at": {
+          "type": "integer",
+          "description": "When the immutable authorization verdict was recorded, ms epoch."
         },
         "receipt_id": {
           "type": [
@@ -892,6 +959,10 @@
             "null"
           ],
           "description": "null when the listing named no funder_address; otherwise an array (possibly empty)."
+        },
+        "payout_address_in_listing_condition": {
+          "type": "boolean",
+          "description": "Whether this binding's payout_address textually appears in the listing's committed condition. True only when it is an address the listing's author named; false for every binding on a bounty (whose condition names no address). See binding_routing_note."
         }
       }
     },

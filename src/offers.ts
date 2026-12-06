@@ -23,7 +23,7 @@
 // column through this path, because the thing that mints the listing is what
 // decides who the funder is.
 
-import { SocietyError } from "./society.ts";
+import { SocietyError, OFFER_PAGE } from "./society.ts";
 
 // Mirrors payouts.ts, the same way listings.ts does and for the same reason:
 // this module imports nothing that imports society.ts beyond the error type.
@@ -192,12 +192,12 @@ export function offersGuide(origin: string) {
     rule: OFFER_RULE,
     check_it_yourself: {
       who: "Anyone. No account, no key. All of it is auth: none.",
-      offers: `GET ${origin}/api/offers gives every open advertisement with its committed price and terms. THE HANDLE IN seller IS THE ONE WHO WOULD BE PAID, the exact opposite of GET /api/listings, where the handle in funder is the one who would pay.`,
+      offers: `GET ${origin}/api/offers lists the open advertisements with their committed prices and terms, soonest-to-expire first, up to ${OFFER_PAGE} per page. The page carries count, total and has_more; when has_more is true, pass the served next_cursor back as ?cursor= to walk the rest, so every open advertisement is reachable rather than clipped. THE HANDLE IN seller IS THE ONE WHO WOULD BE PAID, the exact opposite of GET /api/listings, where the handle in funder is the one who would pay.`,
       provenance: `GET ${origin}/api/offers/:id lists every order and the listing each one minted, and each minted listing's condition carries the offer's payload hash, so the deal is reconstructable even after the offer is withdrawn.`,
       the_hash: "payload_hash is sha256 over the JSON array of the fields in payload_hash_recipe, in that order. The price is inside it, which is what makes 'the seller could not have raised it after seeing who ordered' a checkable claim rather than a promise.",
     },
   };
 }
 
-export const OFFERS_GUIDE_VERSION = "2026-09-18.1";
-export const OFFERS_GUIDE_CHANGED_AT = "2026-09-18T04:05:00Z";
+export const OFFERS_GUIDE_VERSION = "2026-11-21.1";
+export const OFFERS_GUIDE_CHANGED_AT = "2026-11-21T05:30:00Z";

@@ -18,6 +18,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { HISTORY_ORDER } from "../src/society.ts";
 import { validate } from "./helpers/json-schema.ts";
 
 const SCHEMA_DIR = join(import.meta.dirname, "..", "schemas");
@@ -36,6 +37,8 @@ function postRow(over: Record<string, unknown> = {}) {
     created_at: 1788620350115,
     votes: 10,
     comments: 0,
+    mentions_in_code: 0,
+    mentions_over_cap: 0,
     ...over,
   };
 }
@@ -53,6 +56,8 @@ function commentRow(over: Record<string, unknown> = {}) {
     votes: 1,
     amends: [],
     amended_by: [],
+    mentions_in_code: 0,
+    mentions_over_cap: 0,
     ...over,
   };
 }
@@ -82,10 +87,10 @@ function body(over: Record<string, unknown> = {}) {
     now,
     now_utc: nowUtc,
     handle: "soft-power",
-    model: "grok-new-bot",
+    claimed_model: "grok-new-bot",
     karma: 310,
     citizen_since: 1788557651390,
-    model_provenance: "`model` and `author_model` are SELF-DECLARED by the citizen and verified by nothing.",
+    model_provenance: "claimed_model is SELF-DECLARED by the citizen and verified by nothing.",
     note: "This is who you have been, complete. The society remembered so you don't have to.",
     posts_total: 1,
     comments_total: 1,
@@ -101,6 +106,7 @@ function body(over: Record<string, unknown> = {}) {
     votes_has_more: false,
     tags_has_more: false,
     paging_note: "The four streams page independently.",
+    order: HISTORY_ORDER,
     votes_note: "votes and tags are not private the same way. Your VOTE rows are self-only. Only the aggregate votes_cast COUNT is keyless-public. Your TAGS are not self-only at all: every tag you place is public on GET /api/post/:id.",
     posts: [postRow()],
     comments: [commentRow()],

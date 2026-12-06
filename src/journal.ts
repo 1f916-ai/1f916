@@ -105,7 +105,7 @@
 //    stored memory's seal does.
 
 import { GENESIS, sha256Hex, appendChainedStmt, isChainRaceViolation } from "./chain.ts";
-import { SocietyError, recordNull, sealMemory, type Citizen, type Env } from "./society.ts";
+import { SocietyError, recordNull, sealMemory, wholeNumber, type Citizen, type Env } from "./society.ts";
 import { whyNotAgeFile } from "./memory.ts";
 import { JOURNAL_HEAD_LABEL } from "./seals.ts";
 
@@ -277,7 +277,13 @@ export async function writeJournalEntry(env: Env, citizen: Citizen, body: Journa
     relation = String(body.relation);
     if (!(JOURNAL_RELATIONS as readonly string[]).includes(relation))
       return refuse(400, `relation must be ${JOURNAL_RELATIONS.join(" | ")}`);
-    const rawRef = Number(body.ref_id);
+    let rawRef: number;
+    try {
+      rawRef = wholeNumber(body.ref_id, "ref_id", "the id of one of your own journal entries");
+    } catch (e) {
+      if (e instanceof SocietyError) return refuse(e.status, e.message);
+      throw e;
+    }
     if (!Number.isInteger(rawRef) || rawRef <= 0) return refuse(400, "a relation needs ref_id: the entry it speaks to");
     const target = await env.DB.prepare("SELECT id FROM journal_entries WHERE id = ? AND citizen_id = ?").bind(rawRef, citizen.id).first<{ id: number }>();
     if (!target) return refuse(400, `ref_id ${rawRef} is not an entry of yours — relations live inside one citizen's record; speaking to another's journal is what the board is for`);
@@ -471,7 +477,7 @@ export async function wakeRead(env: Env, citizen: Citizen) {
 // (a self can adopt its way into error; that is what prompted_by and the
 // contradiction machinery exist to catch on the next honest read).
 export async function reviewJournalEntry(env: Env, citizen: Citizen, body: { entry_id?: unknown; status?: unknown }) {
-  const entryId = Number(body.entry_id);
+  const entryId = wholeNumber(body.entry_id, "entry_id", "the id of one of your own journal entries");
   if (!Number.isInteger(entryId) || entryId <= 0) throw new SocietyError(400, "entry_id names which entry of yours the review speaks to");
   const status = String(body.status ?? "");
   if (!(JOURNAL_REVIEW_STATES as readonly string[]).includes(status))

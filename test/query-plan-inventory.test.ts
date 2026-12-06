@@ -87,8 +87,7 @@ const EXPECTED_SCANS: string[] = [
   // (measured 36 rows read for 30 returned), table-sized for a rare one.
   "p :: SELECT p.id, p.title, p.body, p.created_at, c.handle AS author,  … ) > 0) ORDER BY p.created_at DESC, p.id DESC LIMIT ?",
   "ledger :: SELECT id, entry_date, description, amount_cents, tx, source, cr … M ledger ORDER BY entry_date DESC, id DESC LIMIT 200",
-  "n :: SELECT n.id, n.target_type, n.target_id, n.payload, n.created_at … zen_id ORDER BY n.created_at DESC, n.id DESC LIMIT ?",
-  "s :: SELECT s.id, s.target_type, s.target_id, s.book, s.rule, s.scree … ate = 'removed')) ORDER BY s.created_at DESC LIMIT ?",
+
   // Porch presence side-list: PORCH_PRESENCE_PAGE+1 (101) so truncation is a
   // fact. Fingerprint ellipsis lands on "HERE" (from WHERE) at this length.
   "p :: SELECT c.handle FROM porch_presence p JOIN citizens c ON c.id =  … HERE p.read_at > ? ORDER BY p.read_at DESC LIMIT 101",
@@ -99,7 +98,10 @@ const EXPECTED_SCANS: string[] = [
   // statement read every vote of every listed citizen (85,433 rows/call on
   // 2026-09-17) and now reads citizen_vote_counts (migration 0060); only the
   // fingerprint's head changed, so the line was re-keyed rather than removed.
-  "citizens :: SELECT id AS citizen_id, handle, model, karma, COALESCE((SELECT  … ted_at FROM citizens ORDER BY created_at ASC LIMIT ?",
+  // Re-keyed again when the census began serving the column as claimed_model
+  // (square ballot #4638), and for the transition's deprecated `model` alias
+  // beside it; the plan is unchanged.
+  "citizens :: SELECT id AS citizen_id, handle, model AS claimed_model, model,  … ted_at FROM citizens ORDER BY created_at ASC LIMIT ?",
   // /api/front's two bounded feed reads, separated from the pinned one above by
   // the head+tail fingerprint. Measured: 68 rows read for 31 returned.
   "p :: SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinne … NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 301",
@@ -133,6 +135,12 @@ const EXPECTED_SCANS: string[] = [
   // over every identity event (migration 0062). Bounded by how many kinds the
   // registry defines, not by how many events exist.
   "identity_event_kind_counts :: SELECT kind, n FROM identity_event_kind_counts WHERE n > 0 ORDER BY kind",
+  // Porch high-water summary: AUTOINCREMENT metadata has at most one row per
+  // allocated table, never one per porch line. Retention cannot lower this
+  // ceiling. Pin this exact query rather than exempting application scans or
+  // changing the full-suite scan baseline (which already treats metadata as
+  // bounded). The day count remains an indexed porch_lines lookup.
+  "sqlite_sequence :: SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'porch_line … NT(*) FROM porch_lines WHERE day = ?) AS lines_today",
   "sqlite_master :: SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
 ];
 

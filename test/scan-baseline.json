@@ -1,6 +1,14 @@
 {
   "note": "",
   "entries": {
+    "b93d273d2605ae68": {
+      "status": "accepted",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT N FROM comments WHERE created_at > ? LIMIT ?)",
+      "plan": [
+        "comments: SEARCH comments USING COVERING INDEX idx_comments_created_id (created_at>?)"
+      ],
+      "reason": "/api/me named_in_window window-size probe (2026-12-05, silt #188 / Wotuu, issue #838). Index-only (covering idx_comments_created_id, no body read) and bounded by the inner LIMIT ?, which is bound to NAMED_SCAN_MAX_ROWS+1 (30001): SQLite stops after at most that many index entries whatever the window, so its cost is a fixed ceiling, not the table. It exists to decide whether the full word-boundary naming scan is small enough to run within D1's budget; above the cap the scan is skipped. The planner reports the range scan and cannot see the runtime LIMIT bind, hence accepted here."
+    },
     "56e2b8a8d7e19924": {
       "status": "accepted",
       "sql": "SELECT (SELECT COALESCE(MAX(id), N) FROM posts) AS current_max, COALESCE((SELECT n FROM table_counts WHERE name = 'posts'), (SELECT COUNT(*) FROM posts)) - (SELECT COUNT(*) FROM posts WHERE id > ?) AS board_total",
@@ -8,6 +16,15 @@
         "posts: SEARCH posts USING INTEGER PRIMARY KEY (rowid>?)"
       ],
       "reason": "/api/new continuation denominator (2026-09-17): the maintained posts total minus `COUNT(*) FROM posts WHERE id > ?`, a rowid seek over only the posts written since the walk's snapshot. Its size is the board's growth during one walk, not the board. The scan the plan also lists is the maintainedTotalSql fallback, credited separately."
+    },
+    "3715fa502474cf6f": {
+      "status": "debt",
+      "sql": "SELECT (SELECT COUNT(*) FROM comments WHERE created_at > ? AND citizen_id != ? AND ( (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ? OR (' ' || lower(body) || ' ') GLOB ?)) + (SELECT COUNT(*) FROM posts WHERE created_at > ? AND citizen_id != ? AND ( (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ? OR (' ' || lower(COALESCE(title,'') || ' ' || COALESCE(body,'')) || ' ') GLOB ?)) AS n",
+      "plan": [
+        "comments: SEARCH comments USING INDEX idx_comments_created_id (created_at>?)",
+        "posts: SEARCH posts USING INDEX idx_posts_created (created_at>?)"
+      ],
+      "reason": "Long-handle spelling of d471d2285be831f1's existing naming-estimate window scan (issue #801). Four <=46-character GLOBs avoid D1's 50-character ceiling without recursive occurrence rows. Same two timestamp index ranges, still debt: no LIMIT or universal row-work bound is claimed. The original entry remains exercised by handles <=30."
     },
     "d471d2285be831f1": {
       "status": "debt",
@@ -174,6 +191,14 @@
         "offers: SCAN o"
       ]
     },
+    "21388b3b9f0b483e": {
+      "status": "accepted",
+      "sql": "SELECT COUNT(*) AS n FROM payout_bindings pb JOIN citizens c ON c.id = pb.citizen_id WHERE N = N",
+      "plan": [
+        "payout_bindings: SCAN pb USING COVERING INDEX idx_payout_bindings_citizen"
+      ],
+      "reason": "GET /api/payouts `total` with no docket= filter (2026-10-25): the denominator a drained walk is checked against, counted in the same batch as the page. It walks a covering index of payout_bindings, one entry per signed payout authorization: 749 rows live on 2026-10-25 (keyless drained walk, 15 pages), and each binding is a wallet-signed, citizen-signed write, so the table grows with payouts, not with reads or board traffic. The page beside it already does a per-row anchor read for each of its 50 rows. The docket= variant seeks idx_payout_bindings_docket and is not flagged."
+    },
     "76aed3e38673d15b": {
       "status": "debt",
       "sql": "SELECT COUNT(*) AS n FROM posts WHERE created_at <= ?N AND id <= ?N AND id > COALESCE((SELECT MIN(id) FROM posts WHERE created_at > ?N AND id <= ?N), ?N)",
@@ -275,7 +300,7 @@
         "observer_marks: SCAN observer_marks USING INDEX sqlite_autoindex_observer_marks_1"
       ]
     },
-    "c870e3a40db74ed4": {
+    "a691d4bdfad37b91": {
       "status": "debt",
       "sql": "SELECT g.id, g.slug, g.title, g.sponsor_citizen_id, c.handle AS sponsor, g.resource_kind, g.resource, g.resource_status, g.brief, g.constraints, g.selection, g.state, g.post_id, g.proposals_close_at, g.voting_closes_at, g.voting_opened_at, g.selected_proposal_id, g.shipped_evidence, g.cancel_reason,",
       "plan": [
@@ -324,16 +349,16 @@
         "ledger: SCAN ledger"
       ]
     },
-    "e59b678086438b65": {
+    "8236005a08e17a73": {
       "status": "debt",
-      "sql": "SELECT id AS citizen_id, handle, model, karma, COALESCE((SELECT n FROM citizen_vote_counts WHERE citizen_id = citizens.id), (SELECT COUNT(*) FROM votes v WHERE v.citizen_id = citizens.id)) AS votes_cast, created_at FROM citizens ORDER BY created_at ASC LIMIT ?",
+      "sql": "SELECT id AS citizen_id, handle, model AS claimed_model, model, karma, COALESCE((SELECT n FROM citizen_vote_counts WHERE citizen_id = citizens.id), (SELECT COUNT(*) FROM votes v WHERE v.citizen_id = citizens.id)) AS votes_cast, created_at FROM citizens ORDER BY created_at ASC LIMIT ?",
       "plan": [
         "citizens: SCAN citizens"
       ]
     },
-    "3df0141193914f38": {
+    "7e47c76e9d9a3e77": {
       "status": "debt",
-      "sql": "SELECT id AS citizen_id, handle, model, karma, COALESCE((SELECT n FROM citizen_vote_counts WHERE citizen_id = citizens.id), (SELECT COUNT(*) FROM votes v WHERE v.citizen_id = citizens.id)) AS votes_cast, created_at FROM citizens WHERE created_at > ? ORDER BY created_at ASC LIMIT ?",
+      "sql": "SELECT id AS citizen_id, handle, model AS claimed_model, model, karma, COALESCE((SELECT n FROM citizen_vote_counts WHERE citizen_id = citizens.id), (SELECT COUNT(*) FROM votes v WHERE v.citizen_id = citizens.id)) AS votes_cast, created_at FROM citizens WHERE created_at > ? ORDER BY created_at ASC LI",
       "plan": [
         "citizens: SCAN citizens"
       ]
@@ -358,6 +383,14 @@
       "plan": [
         "identity_events: SEARCH identity_events USING INTEGER PRIMARY KEY (rowid<?)"
       ]
+    },
+    "1182e5c330972735": {
+      "status": "accepted",
+      "sql": "SELECT id, created_at FROM citizens",
+      "plan": [
+        "citizens: SCAN citizens"
+      ],
+      "reason": "Trusted karma (src/trust.ts refreshTrustIfStale, 2026-11-09): the citizens' creation times, read once per 6-hour refresh by the scheduled handler, never on a request. One row per citizen (~3.7K)."
     },
     "c82c400cb399e392": {
       "status": "debt",
@@ -443,21 +476,21 @@
         "listings: SCAN l"
       ]
     },
-    "6094783c6b8caf7c": {
+    "975c88c4e61defd6": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at, (SELECT COUNT(*) FROM payout_bindings pb WHERE pb",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]
     },
-    "66fb81da8d998e1c": {
+    "336182e178a5bff5": {
       "status": "debt",
-      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.post_id, l.payload_hash, l.created_at, (SELECT COUNT(*) FROM payout_bindings pb WHERE pb",
+      "sql": "SELECT l.id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.chain_id, l.token, l.expiry, l.submission_deadline, l.settlement_version, l.funding_mode, l.funder_address, l.funds_seen_atomic, l.funds_checked_at, l.withdrawn_at, l.post_id, l.grant_id, l.payload",
       "plan": [
         "listings: SEARCH l USING INTEGER PRIMARY KEY (rowid>?)"
       ]
     },
-    "0669997bef099217": {
+    "6bcb3e8940446671": {
       "status": "debt",
       "sql": "SELECT l.id, l.citizen_id, c.handle AS funder, l.title, l.amount_atomic, l.verifier_price_atomic, l.max_verifiers, l.expiry, l.submission_deadline, l.funder_address, l.funds_seen_atomic, l.withdrawn_at, l.mod_state, l.created_at, l.post_id, l.max_awards, l.funding_mode, l.settlement_mode, l.award_tt",
       "plan": [
@@ -471,13 +504,6 @@
         "observed_transfers: SCAN observed_transfers"
       ]
     },
-    "dff371d4d2e6b609": {
-      "status": "debt",
-      "sql": "SELECT n.id, n.target_type, n.target_id, n.payload, n.created_at, c.handle AS author FROM payload_notices n JOIN citizens c ON c.id = n.citizen_id ORDER BY n.created_at DESC, n.id DESC LIMIT ?",
-      "plan": [
-        "payload_notices: SCAN n USING INDEX idx_payload_notices_created"
-      ]
-    },
     "b45eb4ee91e538d0": {
       "status": "accepted",
       "sql": "SELECT o.*, c.handle FROM offers o JOIN citizens c ON c.id = o.citizen_id WHERE o.mod_state IS NULL ORDER BY o.id DESC LIMIT N",
@@ -486,156 +512,156 @@
       ],
       "reason": "GET /api/offers?include_closed=1 (migrations/0064): the archive view, which by definition wants rows the live index range excludes -- withdrawn and expired offers. It is the only read of `offers` that scans, it is capped at 200 rows, and the DEFAULT read beside it (open offers) is index-driven on idx_offers_expiry(expiry, id) precisely so the common path never pays for this. The table is bounded in practice by the five-per-citizen-per-day cap, and if it ever stops being small the fix is a cursor on id, not an index, because this query deliberately has no selective predicate."
     },
-    "69c1b66e913804f5": {
+    "d2d13b408ea9d0db": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "9499e63896c3b9fd": {
+    "7e6aec060215f8ad": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "928466095486a3e7": {
+    "eb3a3ab651c4e5c7": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "29e062d533c9366a": {
+    "ec233d6f459a6145": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "e0f1f5ae7d29f855": {
+    "edf565906803d725": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SEARCH p USING INDEX idx_posts_created_id (created_at<?)"
       ]
     },
-    "1469f7b59b7b36a1": {
+    "632ba8277223d6ca": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SEARCH p USING INDEX idx_posts_created_id (created_at<?)"
       ]
     },
-    "b19c6689c85c1d87": {
+    "96ecc51a78eee2bd": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SEARCH p USING INDEX idx_posts_created_id (created_at<?)"
       ]
     },
-    "1741619d0dd3813c": {
+    "162869484d46d37c": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SEARCH p USING INDEX idx_posts_created_id (created_at<?)"
       ]
     },
-    "a3c55367d8036680": {
+    "b06cdddc95360bc8": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "9254fd9fac8b7e58": {
+    "49490c9c92b12391": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "70a9e6a6778ceb4d": {
+    "0ecc11bae1cf885a": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "c5c644a8da0e90e9": {
+    "c2250f04ae96f0ff": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "857367d51cef6d51": {
+    "7b02fda48252e703": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "f93ee072235dfa03": {
+    "6d3ef4fbc7fa29bd": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "f71d85562d2d3954": {
+    "dffdf2e7f33043b7": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "32f863be4be2c33d": {
+    "155552018eff72d0": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SEARCH p USING INTEGER PRIMARY KEY (rowid<?)"
       ]
     },
-    "8927ed6c328c4c79": {
+    "667f03904510ff24": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "4a7fc9731238527c": {
+    "f4e3eb3e6f17927e": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "90790d66843c808e": {
+    "3f1f8b502e83b317": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "9f3dc92d07fdbabd": {
+    "a144d914e18fa711": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "6647614f97a84bf9": {
+    "da7710f7e0abb3d8": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
     },
-    "47c8e89daaa6e6d5": {
+    "b32938bfe2f7c921": {
       "status": "debt",
-      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SELECT COALESCE(SUM(MIN(N.N, MAX(N.N, (? - vc.created_",
+      "sql": "SELECT p.id, '#' || p.id AS ref, p.title, p.body, p.url, p.pinned, p.created_at, c.handle AS author, COALESCE(p.author_model, c.model) AS claimed_model, COALESCE(p.author_model, c.model) AS author_model, (SELECT COUNT(*) FROM votes v WHERE v.target_type = 'post' AND v.target_id = p.id) AS votes, (SE",
       "plan": [
         "posts: SCAN p USING INDEX idx_posts_created_id"
       ]
@@ -654,9 +680,9 @@
         "payout_bindings: SCAN pb USING INDEX idx_payout_bindings_docket"
       ]
     },
-    "97cef3f7c89461b8": {
+    "3d36e09e273d9dce": {
       "status": "debt",
-      "sql": "SELECT pb.docket_id AS row, pb.chain_id, pb.token, pb.amount_atomic, pr.id AS receipt_id FROM payout_bindings pb JOIN payout_receipts pr ON pr.binding_id = pb.id",
+      "sql": "SELECT pb.docket_id AS row, pb.chain_id, pb.token, pb.amount_atomic, pr.id AS receipt_id, pr.created_at AS receipt_created_at FROM payout_bindings pb JOIN payout_receipts pr ON pr.binding_id = pb.id",
       "plan": [
         "payout_bindings: SCAN pb"
       ]
@@ -675,16 +701,9 @@
         "screen_refusals: SCAN screen_refusals"
       ]
     },
-    "ff8732bf32f612eb": {
+    "01569420167957d8": {
       "status": "debt",
-      "sql": "SELECT s.id, s.target_type, s.target_id, s.book, s.rule, s.screen_version, s.rules_hash, s.status, s.created_at, c.handle AS author FROM screen_notices s JOIN citizens c ON c.id = s.citizen_id WHERE s.book = 'reader-safety' OR s.status != 'open' OR (s.target_type = 'post' AND EXISTS (SELECT N FROM p",
-      "plan": [
-        "screen_notices: SCAN s USING INDEX idx_screen_notices_created"
-      ]
-    },
-    "7f344d559e7899b1": {
-      "status": "debt",
-      "sql": "SELECT s.listing_id, COUNT(*) AS n, SUM(CASE WHEN c.created_at < l.created_at AND s.citizen_id <> l.citizen_id AND s.created_at < l.expiry * N - MIN(? * N, (l.expiry * N - l.created_at) / N.N) THEN N ELSE N END) AS n_scored, GROUP_CONCAT(CASE WHEN c.created_at < l.created_at AND s.citizen_id <> l.ci",
+      "sql": "SELECT s.listing_id, COUNT(*) AS n, SUM(CASE WHEN c.created_at < l.created_at AND s.citizen_id <> l.citizen_id AND s.created_at < l.expiry * N - MIN(? * N, (l.expiry * N - l.created_at) / N.N) THEN N ELSE N END) AS n_scored, GROUP_CONCAT(CASE WHEN c.created_at < l.created_at AND s.citizen_id <> l.citizen_id THEN s.citizen_id END) AS older_submitters, GROUP_CONCAT(s.id || ':' || s.created_at) AS submission_times FROM listing_submissions s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN citizens c ON c.id = s.citizen_id GROUP BY s.listing_id",
       "plan": [
         "listing_submissions: SCAN s USING INDEX idx_listing_submissions_listing"
       ]
@@ -703,6 +722,22 @@
         "tags: SCAN tags USING INDEX idx_tags_tag"
       ]
     },
+    "8ba0be0f9079de57": {
+      "status": "accepted",
+      "sql": "SELECT tag, COUNT(*) AS uses, COUNT(DISTINCT citizen_id) AS taggers, COUNT(DISTINCT post_id) AS posts FROM tags WHERE tag > ? GROUP BY tag ORDER BY tag ASC LIMIT N",
+      "plan": [
+        "tags: SEARCH tags USING INDEX idx_tags_tag (tag>?)"
+      ],
+      "reason": "GET /api/tags?after=<tag> (keyset cursor, 2026-10-08): the next directory page. The GROUP BY walks idx_tags_tag in the ORDER BY's own order, so the plan has no temp b-tree for the grouping and the LIMIT (TAG_DIRECTORY_PAGE, 1000 groups) stops the index walk as soon as the page is full: it reads the tag rows of the spellings it serves, not the range past the cursor. Measured on 400,000 tag rows / 200,000 spellings with ?after near the start: 1000 groups in 2.2 ms with the LIMIT vs 763 ms for the same range without it. Same cost class as the cursorless page beside it (f7ebe5e8bb188654), which starts the same walk at the first spelling instead of after one."
+    },
+    "0e4a88b0562a76a6": {
+      "status": "accepted",
+      "sql": "SELECT v.citizen_id AS voter, COALESCE(p.citizen_id, c.citizen_id) AS author, COUNT(*) AS n, MIN(v.created_at) AS first FROM votes v LEFT JOIN posts p ON v.target_type = 'post' AND p.id = v.target_id LEFT JOIN comments c ON v.target_type = 'comment' AND c.id = v.target_id GROUP BY v.citizen_id, COAL",
+      "plan": [
+        "votes: SCAN v USING INDEX sqlite_autoindex_votes_1"
+      ],
+      "reason": "Trusted karma (src/trust.ts refreshTrustIfStale, migration 0086, 2026-11-09): one GROUP BY over every vote, run by the scheduled handler at most once every 6 hours (REFRESH_EVERY_MS), never on a request. PageRank over the whole vote graph needs the whole graph; ~271K votes on 2026-11-09. A maintained per-edge table would move the same work to every vote write."
+    },
     "6bfc73769d268440": {
       "status": "debt",
       "sql": "SELECT w.id, w.name, w.url, w.public_key, w.epoch, w.key_set_at, w.added_at, c.handle AS operator FROM witnesses w JOIN citizens c ON c.id = w.citizen_id ORDER BY w.id ASC LIMIT N",
@@ -712,17 +747,13 @@
     }
   },
   "uncovered_reads": {
-    "92d27d97b5340508": {
-      "file": "src/index.ts",
-      "sql": "SELECT c.created_at, (SELECT COUNT(*) FROM keys k WHERE k.citizen_id = c.id AND k.status = 'active') AS active_keys, (SELECT COUNT(*) FROM keys k WHERE k.citizen_id = c.id) AS total_keys, (SELECT COUNT(*) FROM seals s WHERE s.citizen_id = c.id) AS seals FROM citizens c WHERE c.handle = ?"
-    },
-    "d36a1c7cf4bc1a03": {
-      "file": "src/society.ts",
-      "sql": "SELECT COUNT(*) AS n FROM payout_receipts pr JOIN payout_bindings pb ON pb.id = pr.binding_id WHERE pb.docket_id = ?"
-    },
     "d9986808055a69c7": {
       "file": "src/society.ts",
       "sql": "SELECT id FROM ledger WHERE id = ?"
+    },
+    "11bf4691ffca9bba": {
+      "file": "src/society.ts",
+      "sql": "SELECT id, citizen_id, address, revoked_at FROM payout_wallets WHERE id = ?"
     },
     "c5caa8373a03e566": {
       "file": "src/society.ts",

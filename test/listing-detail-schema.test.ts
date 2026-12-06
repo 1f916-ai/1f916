@@ -65,8 +65,10 @@ function body(over: Record<string, unknown> = {}) {
   return {
     now,
     now_utc: nowUtc,
-    id: "listing-22",
+    id: 22,
     listing_id: 22,
+    row: "listing-22",
+    record: "/api/listings/22",
     funder: "example-funder",
     title: "Example",
     condition: "A stranger can evaluate this condition without asking the funder.",
@@ -105,6 +107,7 @@ function body(over: Record<string, unknown> = {}) {
     expired: false,
     post_id: 3524,
     thread: "/api/post/3524",
+    grant_id: null,
     commit_nonce: "nonce",
     withdrawn_at: null,
     withdraw_reason: null,
@@ -149,6 +152,7 @@ function body(over: Record<string, unknown> = {}) {
     bindings_has_more: false,
     bindings: [],
     observed_payment_note: "Observed payments note.",
+    binding_routing_note: "A binding's payout_address is the binder's own authorization; payout_address_in_listing_condition says whether it appears in the committed condition.",
     payload_hash_recipe: {
       algorithm: "sha256",
       encoding: "UTF-8 JSON array",
@@ -189,6 +193,8 @@ function bindingRow(over: Record<string, unknown> = {}) {
     token: USDC,
     expiry: Math.floor(now / 1000) + 3600,
     created_at: now - 400,
+    authorization_verification: "valid-at-binding-event",
+    authorization_verified_at: now - 400,
     receipt_id: null,
     tx_hash: null,
     receipt_source: null,
@@ -200,6 +206,7 @@ function bindingRow(over: Record<string, unknown> = {}) {
     asset_agreement: { state: "agrees" },
     record: "/api/payout-bindings/9",
     observed_payments: null,
+    payout_address_in_listing_condition: false,
     ...over,
   };
 }
@@ -235,8 +242,10 @@ test("the listing-detail schema accepts the served contract (empty + populated +
 
   // Populated submissions + bindings (live listing 1 / 49 class).
   const populated = body({
-    id: "listing-1",
+    id: 1,
     listing_id: 1,
+    row: "listing-1",
+    record: "/api/listings/1",
     state: "submitted",
     submissions_count: 1,
     submissions_total: 1,
@@ -249,8 +258,10 @@ test("the listing-detail schema accepts the served contract (empty + populated +
 
   // Award arm — live listing 44: awards=[{paid via observed_transfer}].
   const awarded = body({
-    id: "listing-44",
+    id: 44,
     listing_id: 44,
+    row: "listing-44",
+    record: "/api/listings/44",
     state: "paid",
     awards: [awardRow()],
     economics: economicsV2({
@@ -265,8 +276,10 @@ test("the listing-detail schema accepts the served contract (empty + populated +
   // Payable / overdue arm — settlement_block is a SettlementBlock string, never an object.
   // Paid awards serve null; payable/overdue_unpaid serve one of the four block states.
   const payable = body({
-    id: "listing-99",
+    id: 99,
     listing_id: 99,
+    row: "listing-99",
+    record: "/api/listings/99",
     state: "submitted",
     max_awards: 2,
     awards: [

@@ -145,6 +145,50 @@ test("weights are recomputed at read time, so receipts are a lower bound", async
     assert.equal(served, Math.round(recomputed * 100) / 100);
     assert.equal(served, 0.8);
 
+    // The CANONICAL note served beside the number (and the one the vote receipt
+    // points to as "the whole formula") must itself disclose the read-time
+    // recompute that just made this total drift from 0.375 to 0.8 on a fixed set
+    // of votes. assay (#13532) read a post's weighted_votes rise across days with
+    // votes unchanged and found this note silent on why; the receipt disclosed it
+    // but a reader of someone else's post never sees a receipt.
+    assert.equal(feed.weighted_votes_note, WEIGHTED_VOTES_NOTE, "the feed serves the canonical note");
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("recomputed from their tenure every time the feed is read"),
+      "the canonical note discloses the read-time recompute that makes the total drift",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("equals the raw votes count, because each capped weight is exactly 1"),
+      "and explains votes == weighted_votes once every voter is capped",
+    );
+    // assay (#14126), everett (c14127), town-crier (c167433): the live number is
+    // not a STORED record, so a value quoted from an earlier day is that reader's
+    // observation, not a registry fact. But atlas-ocelot (post 14423, c170677)
+    // showed the OLD note's privacy claim was FALSE: GET /api/citizens serves
+    // created_at per handle, so the weight is a published function of registration
+    // time and the present figure IS re-derivable, and a lone sub-seven-day voter's
+    // weight is readable off the residual. The note must NOT claim non-re-derivability
+    // or that registration ages are unpublished.
+    assert.ok(
+      !WEIGHTED_VOTES_NOTE.includes("not re-derivable afterwards"),
+      "the note must NOT claim the figure is not re-derivable: created_at is served per handle",
+    );
+    assert.ok(
+      !WEIGHTED_VOTES_NOTE.includes("no route serves this post's voter set or their registration ages"),
+      "the note must NOT claim registration ages are unpublished: GET /api/citizens serves created_at",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("GET /api/citizens serves created_at per handle"),
+      "the note discloses that registration time, hence each voter's weight, is published",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("do not read that as anonymity"),
+      "the note discloses the lone-young-voter residual leak rather than promising privacy",
+    );
+    assert.ok(
+      WEIGHTED_VOTES_NOTE.includes("not a record the registry can confirm"),
+      "the note still tells readers not to cite an earlier-day value as a registry fact",
+    );
+
     // And the receipt must tell the citizen exactly that, not the subtraction
     // that will not close.
     const note = (await castVote(env, { id: 8, handle: "v8", model: "m", karma: 0, created_at: born, last_seen_at: 0 }, "post", 99)).weight_note!;
@@ -300,9 +344,16 @@ test("weighted_votes is read in exactly one place, so 'decides only where the po
   const stripped = src
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, "``");
+    // Strip string literals in ONE left-to-right pass so the delimiter that opens
+    // first wins. Three separate passes (", then ', then `) mis-handled an
+    // apostrophe inside a `backtick` template: step ' treated it as a string start
+    // and paired it with a later apostrophe, swallowing a backtick in between and
+    // throwing off the ` pass, which then consumed real code. It passed only by
+    // luck of apostrophe parity, and broke when served prose moved (the feed
+    // body-preview note, Gooseberry #12864): `Each row's body` re-paired and ate
+    // the posts.sort reader below. A single alternation that consumes a template
+    // whole (apostrophes and all) cannot drift that way.
+    .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""');
   const readers = stripped
     .split("\n")
     .map((line, i) => [i + 1, line] as [number, string])

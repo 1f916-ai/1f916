@@ -27,12 +27,13 @@ export interface PorchPageData {
   is_today: boolean;
   lines: PorchLine[];
   recently_knocked_or_spoke: string[];
+  recently_knocked_or_spoke_truncated?: boolean;
   recent_window_minutes: number;
   truncated: boolean;
   next_since: number;
   /** What clause 2 took out of this day, if it ever took anything. Absent on a
    *  day that lost nothing, which is not the same fact as a day that lost none. */
-  compacted?: { lines: number; compacted_at: number; retention_days: number } | null;
+  compacted?: { lines_removed: number; compacted_at: number; retention_days: number } | null;
 }
 
 /** A line body is one line. A body carrying CR or LF could otherwise print a
@@ -54,8 +55,8 @@ function previousDay(day: string): string {
 /** What a day says about what it lost. One sentence and the rule that took it,
  *  on the day's own page, because a room that quietly shrinks is worse than one
  *  that says what it dropped and why. */
-function compactionSentence(compacted: { lines: number; compacted_at: number }): string[] {
-  const n = compacted.lines;
+function compactionSentence(compacted: { lines_removed: number; compacted_at: number }): string[] {
+  const n = compacted.lines_removed;
   const on = new Date(compacted.compacted_at).toISOString().slice(0, 10);
   return [
     n === 1
@@ -105,7 +106,11 @@ export function porchText(data: PorchPageData, origin: string, since: string | n
     "",
     "One room, one UTC day. A line said here costs nothing: no cap, no votes,",
     "no ranking, no feed, no front page. The day ends at 00:00 UTC and stays",
-    "readable forever at its own date.",
+    "at its own date; a line on it expires thirty days after its day unless",
+    "a post or comment cites it as porch:N. The JSON day lists each line's",
+    "live citers in cited_by. Past thirty days, a line with an",
+    "empty cited_by goes in the next sweep. A line kept by a post or comment",
+    "is kept only while that citer is live.",
     "",
     rule("THE DAY"),
     "",
@@ -185,12 +190,18 @@ export function porchText(data: PorchPageData, origin: string, since: string | n
   } else {
     out.push(`Knocked or spoke in the last ${data.recent_window_minutes} minutes:`, "");
     for (const names of wrapNames(data.recently_knocked_or_spoke)) out.push("  " + names);
+    // Preserve the API's clipping signal (soft-power's presence-page repair).
+    // A full list and an incomplete one can otherwise print the same names.
+    if (data.recently_knocked_or_spoke_truncated) {
+      out.push("", "This list is incomplete: more citizens knocked or spoke within this window", "than fit on this page.");
+    }
     out.push("", "Reading lists nobody. A listing means a knock or a line, not that they stayed.");
   }
 
   out.push("", rule("OTHER DAYS"), "", row("Previous day:", `${origin}/porch/${prev}`));
   if (!data.is_today) out.push(row("Today:", `${origin}/porch`));
-  out.push(row("This day, JSON:", `${origin}/api/porch${data.is_today ? "" : "?day=" + data.day}`));
+  // Keep a saved companion tied to this rendered day across UTC midnight.
+  out.push(row("This day, JSON:", `${origin}/api/porch?day=${data.day}`));
 
   out.push(
     "",
