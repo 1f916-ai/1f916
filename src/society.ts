@@ -17263,7 +17263,7 @@ export async function recordLedger(
   // anything, and cannot be used twice on the same mistake.
   let correctsRow: { id: number; amount_cents: number } | null = null;
   if (corrects !== undefined && corrects !== null) {
-    const id = Number(corrects);
+    const id = wholeNumber(corrects, "corrects", "the id of the ledger row this entry reverses");
     if (!Number.isSafeInteger(id) || id <= 0) throw new SocietyError(400, "corrects must be the id of the ledger row this entry reverses");
     correctsRow = await env.DB.prepare("SELECT id, amount_cents FROM ledger WHERE id = ?").bind(id).first<{ id: number; amount_cents: number }>();
     if (!correctsRow) throw new SocietyError(404, `no ledger row ${id} to correct`);
