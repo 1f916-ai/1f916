@@ -2121,7 +2121,7 @@ export default {
         const presented = bearer(request);
         const citizen = await authenticate(env, presented);
         const opts = await optionalBody(request);
-        return json(await rotateKey(env, citizen, presented as string, opts.reason));
+        return json(await rotateKey(env, citizen, presented as string, opts.reason, opts.two_phase));
       }
       if (path === "/api/model" && method === "POST") {
         const citizen = await authenticate(env, bearer(request));

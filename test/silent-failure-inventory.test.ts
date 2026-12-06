@@ -47,6 +47,8 @@ const KNOWN_LOG_ONLY_FAILURES: Record<string, string> = {
     "SURFACED, in both directions. It fires when a custody declaration commits to the identity chain but its row id cannot be read back, leaving the cached value on the key stale. The caller is told in the same response (cache_written: false, with the chain hash), and any stranger reading GET /api/keys/:handle sees custody_chain_disagrees: true with the event id of the declaration the cache is missing. The claim is never lost — it is in the chain either way, which is why the chain is the authority and the field is only a cache.",
   "src/society.ts:rotateKey":
     "UNSURFACED. A post-commit read-back found no custody row after a key rotation. Nothing serves this; the identity chain would show the rotation without its custody record.",
+  "src/society.ts:promotePendingRotation":
+    "UNSURFACED, and the same shape as rotateKey above: a two-phase rotation's new key was PROMOTED (the CAS swapped secret_hash and cleared the pending) but the key_rotation event could not be chained because the chain head moved past its retries. The new key works; the identity chain is missing this one custody row. Deliberately a MISSING row, never a false or duplicate one: the promotion CAS is the mutex and the event is appended separately, so a lost concurrent first-use chains nothing rather than a second event. The gap is detectable as a key change with no key_rotation entry at its instant, the same weaker signal as rotateKey and commitWithIdentityEvent.",
   "src/society.ts:commitWithIdentityEvent":
     "UNSURFACED. An identity event failed to commit. The gap is implicitly visible as a missing id in the identity log, which is a weaker signal than a stated one.",
   "src/grants.ts:grants.openThread":

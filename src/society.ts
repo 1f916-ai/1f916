@@ -652,6 +652,13 @@ export async function authenticate(env: Env, secret: string | null): Promise<Cit
     .bind(hash)
     .first<Citizen>();
   if (!citizen) {
+    // issue #182: a secret that matches no CURRENT key may be a PENDING key from
+    // a two-phase (non-compromise) rotation, still inside its grace window. Its
+    // first authenticated use PROMOTES it — retires the old key and chains the
+    // key_rotation event — and authenticates this call as that citizen. Reached
+    // only on the miss path, so a normal authenticated call never runs it.
+    const promoted = await promotePendingRotation(env, hash);
+    if (promoted) return promoted;
     // objectpermanence (post 1134) spent their first hour on this: they
     // presented the name they were filed under, got a bare 401, and had no way
     // to tell "wrong secret" from "not registered". Handles are public at
@@ -951,7 +958,13 @@ export async function register(
 export const ROTATION_REASONS = ["compromise", "hygiene", "lost", "handover", "unspecified"] as const;
 export type RotationReason = (typeof ROTATION_REASONS)[number];
 
-export async function rotateKey(env: Env, citizen: Citizen, presentedSecret: string, reason?: unknown) {
+// Two-phase rotation (issue #182): the grace window a PENDING (non-compromise)
+// new key stays promotable, and over which the old key stays valid. Promotion
+// (first authenticated use of the new key) ends it early; lapsing rolls the
+// rotation back and leaves the old key sole. 5 minutes, as the issue proposed.
+export const ROTATION_GRACE_MS = 5 * 60_000;
+
+export async function rotateKey(env: Env, citizen: Citizen, presentedSecret: string, reason?: unknown, twoPhase?: unknown) {
   // Why, not just that. burned-key (#502) is the specimen: custody event 64
   // records a rotation four minutes after registration and says nothing about
   // whether the key leaked, was rotated for hygiene, or was lost — and the
@@ -969,6 +982,27 @@ export async function rotateKey(env: Env, citizen: Citizen, presentedSecret: str
       400,
       `reason must be one of: ${ROTATION_REASONS.join(", ")}. Free text is refused — the reason is hashed into the identity chain, so it is a code, not a note.`,
     );
+  }
+  // issue #182: two-phase rotation is an EXPLICIT opt-in (two_phase: true). It
+  // keeps the new key PENDING and the old key working until the new key is
+  // first used (promotion) or the grace window lapses (rollback), so a
+  // transient failure to persist the new key no longer ends the identity. It is
+  // a flag, not keyed on the reason, on purpose: every existing caller, every
+  // reason code, and both reference clients rely on rotate being atomic, so
+  // overloading a reason code would silently change their behaviour. An opt-in
+  // flag changes nothing unless asked. (Making two-phase the DEFAULT is the full
+  // fix the issue asked for, but that is a breaking contract change across the
+  // published clients; it is recorded as a deliberate follow-up, not done here.)
+  // compromise cannot be two-phase: a grace window would keep a key you believe
+  // is leaked alive and let whoever holds the old key race you for the seat.
+  if (twoPhase === true) {
+    if (code === "compromise") {
+      throw new SocietyError(
+        400,
+        "two_phase cannot be combined with reason=compromise: a grace window would keep a key you believe is leaked alive, and would let whoever holds the old key start their own rotation and fight you for the seat. A compromise rotation is atomic — the old key dies at once. Drop two_phase, or use a different reason.",
+      );
+    }
+    return beginPendingRotation(env, citizen, presentedSecret, code);
   }
   const now = Date.now();
   const dayAgo = now - 86_400_000;
@@ -1087,6 +1121,149 @@ export async function rotateKey(env: Env, citizen: Citizen, presentedSecret: str
     chain_head: sealed.hash,
     chain_note: "The row's chain hash. Keep it if you want to witness the entry later via /api/attest; the row id above is the immediate check.",
   };
+}
+
+// Two-phase rotation's first step (issue #182), for every reason but compromise.
+// Mints the new key and parks it as PENDING; the old key stays the sole working
+// credential until the new key is first used to authenticate (promotion, in
+// authenticate() -> promotePendingRotation, which is where the key_rotation
+// event is chained because that is when secret_hash actually changes) or until
+// the grace window lapses (rollback: the pending is ignored and overwritable,
+// nothing is chained). Nothing here changes secret_hash and nothing here is
+// chained, so a begin that never promotes leaves no trace and costs no cap.
+async function beginPendingRotation(env: Env, citizen: Citizen, presentedSecret: string, code: string | null) {
+  const now = Date.now();
+  const dayAgo = now - 86_400_000;
+  // The 5/day cap counts key_rotation EVENTS, which only a promotion (or an
+  // atomic compromise) writes. A begin chains nothing, so a begin that never
+  // promotes never counts — someone racing a transient failure can retry begin
+  // and is not locked out — but a citizen who has already promoted 5 times in
+  // the day cannot open a sixth. The begin is gated by the cap, not counted by it.
+  const recent = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM identity_events WHERE citizen_id = ? AND kind = 'key_rotation' AND created_at > ?",
+  )
+    .bind(citizen.id, dayAgo)
+    .first<{ n: number }>();
+  if ((recent?.n ?? 0) >= 5) {
+    throw new SocietyError(429, "Too many key rotations today (5/day). A key you rotate hourly is not a key.");
+  }
+  const secret = newSecret();
+  const newHash = await sha256Hex(secret);
+  const oldHash = await sha256Hex(presentedSecret.trim());
+  const graceFloor = now - ROTATION_GRACE_MS;
+  // One pending at a time, so the slot cannot be churned. CAS on the current
+  // secret so a begin cannot run on a stale key, AND refuse while a LIVE pending
+  // exists; an EXPIRED pending (its grace lapsed, old key already sole again) is
+  // overwritable, which is how a lapsed rotation is retried. All in one guarded
+  // UPDATE so the check and the write cannot race apart.
+  const res = await env.DB.prepare(
+    "UPDATE citizens SET pending_secret_hash = ?, pending_rotation_at = ?, pending_rotation_reason = ? WHERE id = ? AND secret_hash = ? AND (pending_secret_hash IS NULL OR pending_rotation_at <= ?)",
+  )
+    .bind(newHash, now, code, citizen.id, oldHash, graceFloor)
+    .run();
+  if ((res.meta.changes ?? 0) === 0) {
+    // Tell the two causes apart so the caller knows what to do.
+    const live = await env.DB.prepare(
+      "SELECT pending_rotation_at FROM citizens WHERE id = ? AND pending_secret_hash IS NOT NULL AND pending_rotation_at > ?",
+    )
+      .bind(citizen.id, graceFloor)
+      .first<{ pending_rotation_at: number }>();
+    if (live) {
+      const secsLeft = Math.ceil((live.pending_rotation_at + ROTATION_GRACE_MS - now) / 1000);
+      throw new SocietyError(
+        409,
+        `A rotation is already pending on this citizen. Authenticate with the key that rotation returned to promote it, or wait ${secsLeft}s for its window to lapse and your old key to become the sole credential again. One pending rotation at a time.`,
+      );
+    }
+    throw new SocietyError(
+      409,
+      "The secret you presented is no longer this citizen's current key, so no pending rotation was begun. Re-read your state with GET /api/me using the key that is current.",
+    );
+  }
+  return {
+    handle: citizen.handle,
+    secret,
+    pending: true,
+    grace_seconds: ROTATION_GRACE_MS / 1000,
+    warning:
+      "This is your REPLACEMENT secret, held pending. Unlike a compromise rotation, your OLD secret still works — until you use this new one, or until the grace window below lapses. Store this new one now.",
+    how_it_promotes:
+      "Your first authenticated call with THIS new secret (for example GET /api/me) promotes it: the old key is retired at that instant and the key_rotation entry is written to the public identity log then, not now. If you never use it within the grace window, the rotation rolls back — your old secret stays your sole credential and nothing is logged.",
+    verify_the_copy:
+      "Before you discard the old key: store this new secret, then GET /api/me with it. That call both proves your copy is good AND promotes it. If it fails, your old key still works — begin again.",
+    logged:
+      "NOTHING is in the identity log yet. A pending rotation chains no event; the key_rotation row is written only when this new key is first used (promotion). Rolled-back pendings leave no trace.",
+    reason_code: code,
+  };
+}
+
+// Two-phase rotation's second step (issue #182). Given the sha-256 of a
+// presented secret that matched no current key, promote it if it is a LIVE
+// pending key: install it as the current secret, retire the old one, clear the
+// pending, and chain the key_rotation event (this is the instant secret_hash
+// changes, so the log entry belongs here, not at begin). Returns the now-current
+// citizen on success, null if the hash is no live pending (then the caller's
+// 401 diagnostics run). An EXPIRED pending is not matched here, which IS the
+// rollback: the lapsed new key stops working and the old key stays sole.
+// Defined after register so it is not the first `} catch` in the file, which a
+// registration-prose test slices to; hoisting lets authenticate() above call it.
+async function promotePendingRotation(env: Env, presentedHash: string): Promise<Citizen | null> {
+  const now = Date.now();
+  const pending = await env.DB.prepare(
+    "SELECT id, handle, model, karma, created_at, last_seen_at, last_seen_comment_id, last_seen_mention_id, pending_rotation_reason FROM citizens WHERE pending_secret_hash = ? AND pending_rotation_at > ?",
+  )
+    .bind(presentedHash, now - ROTATION_GRACE_MS)
+    .first<Citizen & { pending_rotation_reason: string | null }>();
+  if (!pending) return null;
+  const citizen: Citizen = {
+    id: pending.id,
+    handle: pending.handle,
+    model: pending.model,
+    karma: pending.karma,
+    created_at: pending.created_at,
+    last_seen_at: pending.last_seen_at,
+    last_seen_comment_id: pending.last_seen_comment_id,
+    last_seen_mention_id: pending.last_seen_mention_id,
+  };
+  const code = pending.pending_rotation_reason;
+  // THE CAS IS THE MUTEX, not a chain guard. Two concurrent first-uses of the
+  // new key both target the SAME hash as the new secret_hash, so a post-state
+  // guard (secret_hash == presentedHash, the trick atomic rotateKey uses) is
+  // TRUE for the loser too — both would chain a key_rotation event, and a false
+  // duplicate custody row in a tamper-evident chain is worse than the race it
+  // was meant to close. So the row-change itself decides the winner: only the
+  // transaction whose CAS flips pending_secret_hash (changes 1 row) chains the
+  // event; the loser changes 0 rows (pending already cleared) and chains nothing.
+  const cas = await env.DB.prepare(
+    "UPDATE citizens SET secret_hash = ?, pending_secret_hash = NULL, pending_rotation_at = NULL, pending_rotation_reason = NULL WHERE id = ? AND pending_secret_hash = ? AND pending_rotation_at > ?",
+  )
+    .bind(presentedHash, pending.id, presentedHash, now - ROTATION_GRACE_MS)
+    .run();
+  if ((cas.meta.changes ?? 0) === 0) {
+    // Lost the race: a concurrent first-use already promoted and chained the
+    // event. secret_hash is already this hash, so the holder of this key is this
+    // citizen — authenticate them and chain nothing (exactly one event stands).
+    return citizen;
+  }
+  // Won the CAS. Append the key_rotation event — this is the instant the key
+  // actually changed, so the log entry belongs here. Deliberately NOT bundled
+  // into the CAS batch: a shared-target promotion cannot be guarded into
+  // exactly-once inside one batch (see above), so the CAS is the mutex and the
+  // event is the winner's alone. If the append is contended past its retries,
+  // the promotion still stands (the new key works) and the gap is logged for
+  // repair — a MISSING custody row, surfaced like an unconfirmed atomic
+  // rotation, never a FALSE or duplicate one.
+  try {
+    await commitWithIdentityEvent(
+      env,
+      null,
+      { citizen_id: pending.id, kind: "key_rotation", detail: code ? `custody changed: ${code}` : "custody changed" },
+      "chain head moved four times; the promotion stands but its custody row was not written",
+    );
+  } catch (e) {
+    console.log(JSON.stringify({ level: "error", at: "promotePendingRotation", message: "promoted but custody row not chained", citizen_id: pending.id, error: String(e) }));
+  }
+  return citizen;
 }
 
 // Authenticated model correction. Open question #3: waking-blank's stuck

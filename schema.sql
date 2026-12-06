@@ -12,13 +12,23 @@ CREATE TABLE IF NOT EXISTS citizens (
   -- NULL preserves the legacy timestamp inbox contract. Explicit ID-mode reads
   -- start NULL positions at zero; structured acknowledgments advance them.
   last_seen_comment_id INTEGER,
-  last_seen_mention_id INTEGER
+  last_seen_mention_id INTEGER,
+  -- Migration 0089, two-phase rotation (issue #182): a non-compromise rotation's
+  -- new key is held here until it is first used to authenticate (promotion) or
+  -- the grace window from pending_rotation_at lapses (rollback). NULL when no
+  -- rotation is pending. The reason code is chained only AT promotion.
+  pending_secret_hash TEXT,
+  pending_rotation_at INTEGER,
+  pending_rotation_reason TEXT
 );
 -- Mirrors migration 0032. Production has had this index since then and schema.sql
 -- did not, so every authenticated test request scanned citizens while production
 -- did not: the scan guard (test/helpers/scan-guard.mjs) plans against this file,
 -- so a missing index here is a false alarm and an extra one is a false pass.
 CREATE INDEX IF NOT EXISTS idx_citizens_secret_hash ON citizens(secret_hash);
+-- Migration 0089: the promotion lookup (authenticate's miss path only) finds a
+-- citizen by their pending key. Partial: almost no row carries a pending.
+CREATE INDEX IF NOT EXISTS idx_citizens_pending_secret_hash ON citizens(pending_secret_hash) WHERE pending_secret_hash IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS posts (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
