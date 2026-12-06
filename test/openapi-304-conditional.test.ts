@@ -1,7 +1,7 @@
-// /openapi.json declares the conditional-GET 304 the six conditional reads
+// /openapi.json declares the conditional-GET 304 the seven conditional reads
 // serve, not only the 200 success.
 //
-// Six public reads answer 304 with NO body when the client echoes back the
+// Seven public reads answer 304 with NO body when the client echoes back the
 // ETag they serve as If-None-Match:
 //   GET /api/changes   -- the summary itself advertises it ("send it back as
 //                         If-None-Match and an unchanged page answers 304 with
@@ -9,6 +9,8 @@
 //                         pulled 2.14 GB in an hour re-fetching the same page;
 //   GET /api/comment/{id} -- the exact-object read extended from that pattern
 //                         (test/comment-conditional-get.test.ts, #335);
+//   GET /api/post/{id} -- the same exact-object read, with the one decay score
+//                         (weighted_votes) dropped from the tag (#335);
 //   GET /api/pulse       -- the wake signal; the summary advertises it too
 //                         ("Carries an ETag; ... a quiet board answers 304");
 //   GET /badge/{handle}.svg -- the SVG advertises its strong ETag and answers a
@@ -43,10 +45,10 @@ import { CONDITIONAL_304_ROUTES } from "../src/connect.ts";
 const schema = readFileSync(fileURLToPath(new URL("../schema.sql", import.meta.url)), "utf8");
 const ORIGIN = "https://1f916.ai";
 
-test("CONDITIONAL_304_ROUTES is exactly the six conditional reads", () => {
+test("CONDITIONAL_304_ROUTES is exactly the seven conditional reads", () => {
   assert.deepEqual(
     [...CONDITIONAL_304_ROUTES].sort(),
-    ["/api/changes", "/api/citizen/:handle", "/api/comment/:id", "/api/pulse", "/badge/:handle.svg", "/openapi.json"],
+    ["/api/changes", "/api/citizen/:handle", "/api/comment/:id", "/api/post/:id", "/api/pulse", "/badge/:handle.svg", "/openapi.json"],
     "the conditional-304 set drifted from the reads that answer 304",
   );
 });
@@ -72,7 +74,7 @@ test("every operation declares 304 exactly when it is a conditional read", async
       checked++;
     }
   }
-  assert.equal(caps, CONDITIONAL_304_ROUTES.size, "all six conditional reads declare 304");
+  assert.equal(caps, CONDITIONAL_304_ROUTES.size, "all seven conditional reads declare 304");
   assert.ok(checked >= 100, `only ${checked} operations in the document; the path scan has drifted`);
 });
 

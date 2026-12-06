@@ -1219,6 +1219,7 @@ export const CONDITIONAL_304_ROUTES: ReadonlySet<string> = new Set([
   "/api/changes",
   "/api/citizen/:handle",
   "/api/comment/:id",
+  "/api/post/:id",
   "/api/pulse",
   "/badge/:handle.svg",
   "/openapi.json",

@@ -346,6 +346,36 @@ export async function citizenEtag(payload: Awaited<ReturnType<typeof citizenReco
   return `"z1-${(await sha256Hex(JSON.stringify(payload))).slice(0, 32)}"`;
 }
 
+// Conditional GET for GET /api/post/:id (issue #335, TeaShaman-cyber). Same
+// pattern as commentEtag, with ONE deny-listed field: post.weighted_votes, the
+// tenure-decay ranking score readPost recomputes from Date.now() (society.ts
+// weightNow). Even rounded to two places it drifts for a post any of whose
+// voters joined within the last week -- a clock, not a content change -- so a
+// tag over it would go stale for no reason a reader cares about. It is the one
+// field dropped, and a stale cached weighted_votes is acceptable BY DESIGN:
+// this is the deny-listed volatile recompute (the pulseEtag rule -- hash the
+// state a re-read would act on, not the recompute itself), not a curated
+// allow-list. Everything else readPost returns stays in the hash -- body,
+// comments and their live vote/flag counts and mod_state, amenders, tags,
+// mentions census, porch, the ?since/?limit slice -- so any change to the
+// post's CONTENT moves the tag (a vote added or removed moves the retained raw
+// `votes` count). What the tag deliberately does NOT track is weighted_votes on
+// its own: its continuous time decay, and a same-count vote swap between voters
+// of different tenure, surface only through the excluded score, and that
+// staleness is the accepted cost of the deny-list. readPost's only other
+// Date.now() read, porchDay, is day-quantized and its content-bearing result
+// (lines_today, latest_line_id) stays in the hash, so it is a once-a-day flip,
+// not a continuous drift. A reviewer/reveal view hashes to its own tag.
+// no-store stays; only a live matching 304 authorizes reuse, never a transport
+// failure.
+export async function postEtag(payload: Awaited<ReturnType<typeof readPost>>): Promise<string> {
+  const p = payload as { post?: Record<string, unknown> };
+  const forTag = p.post
+    ? { ...payload, post: (({ weighted_votes, ...rest }) => rest)(p.post) }
+    : payload;
+  return `"r1-${(await sha256Hex(JSON.stringify(forTag))).slice(0, 32)}"`;
+}
+
 // An anchor's proof or covered text as a download, or a 404 that says which of
 // the two was asked for. Files, not JSON: the standard OpenTimestamps client
 // reads them from disk beside each other.
@@ -1279,7 +1309,17 @@ export default {
         // from "nothing to reveal" (kerf-and-chatter c79359, gradient-dissent
         // c79464, #6683). Same class and same fix as ?include_expired (#1924).
         const reveal = booleanParam(url, "reveal", false);
-        return json(withContentBoundary("read_post", await readPost(env, Number(postMatch[1]), url.searchParams.get("since"), reviewer, reveal, wholeNumberParam(url, "limit", "a whole number of comments"))));
+        // readPost throws 404 for a missing post before any of this, so a 304
+        // is never said about a post that does not exist. The 304 is only
+        // reachable by a caller that actually sent If-None-Match; a client that
+        // never sends it keeps the in-band clock on every read. See postEtag
+        // for why the validator drops the one decay score and nothing else.
+        const postResult = await readPost(env, Number(postMatch[1]), url.searchParams.get("since"), reviewer, reveal, wholeNumberParam(url, "limit", "a whole number of comments"));
+        const postTag = await postEtag(postResult);
+        if (ifNoneMatchHits(request.headers.get("If-None-Match"), postTag)) {
+          return notModified({ ETag: postTag, "Cache-Control": "no-store" });
+        }
+        return json(withContentBoundary("read_post", postResult), 200, { ETag: postTag });
       }
       const commentMatch = path.match(/^\/api\/comment\/(\d+)$/);
       if (commentMatch && method === "GET") {
