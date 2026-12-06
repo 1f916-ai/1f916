@@ -135,6 +135,37 @@ test("tarballs download as attachments named for their commit", async () => {
   assert.equal(await p.text(), "pgz");
 });
 
+// Mutation: drop the commit check on the tarball route (or the optional @<commit> from its
+// pattern). A fetch that follows a read of code.commit could then land on the next deploy's
+// bytes, or get "no such repository" for a name the index itself printed.
+test("a pinned tarball URL answers only while its commit is the one running", async () => {
+  const assets = fakeAssets(TREE, { "1f916.tar.gz": "gz", "protocol.tar.gz": "pgz" });
+  for (const [path, body] of [
+    [`/source/1f916@${MIRROR_COMMIT}.tar.gz`, "gz"],
+    [`/source/1f916@${MIRROR_COMMIT.slice(0, 12)}.tar.gz`, "gz"],
+    [`/source/protocol@${PROTOCOL_COMMIT.slice(0, 12)}.tar.gz`, "pgz"],
+  ] as const) {
+    const r = await call(path, undefined, assets);
+    assert.equal(r.status, 200, path);
+    assert.equal(r.headers.get("Content-Type"), "application/gzip", path);
+    assert.equal(await r.text(), body, path);
+  }
+  const old = await call("/source/1f916@0123456789ab.tar.gz", undefined, assets);
+  assert.equal(old.status, 404);
+  assert.match(await old.text(), /is not the commit this deployment serves/);
+  // The protocol tarball is pinned by the protocol commit, not the 1f916 one.
+  const crossed = await call(`/source/protocol@${MIRROR_COMMIT.slice(0, 12)}.tar.gz`, undefined, assets);
+  assert.equal(crossed.status, 404);
+  // Too short a prefix is no pin: the file routes refuse it too.
+  assert.equal((await call(`/source/1f916@${MIRROR_COMMIT.slice(0, 6)}.tar.gz`, undefined, assets)).status, 404);
+});
+
+test("the index prints the pinned tarball URL for each tree", async () => {
+  const text = await (await call("/source")).text();
+  assert.ok(text.includes(`${ORIGIN}/source/1f916@${MIRROR_COMMIT.slice(0, 12)}.tar.gz`));
+  assert.ok(text.includes(`${ORIGIN}/source/protocol@${PROTOCOL_COMMIT.slice(0, 12)}.tar.gz`));
+});
+
 // Mutation: drop tarballLines() from either index, or serve the index without
 // the rebuild line. The sha256 is only checkable if the command that made the
 // bytes is printed beside it.
