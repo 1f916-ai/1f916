@@ -191,6 +191,7 @@ function indexText(origin: string, m: MirrorManifest, buildCommit: string | unde
       `${"".padEnd(9)} contents ${REPOS[name].about}`,
       `${"".padEnd(9)} browse   ${origin}/source/${name}`,
       `${"".padEnd(9)} tarball  ${origin}/source/${name}.tar.gz`,
+      `${"".padEnd(9)} pinned   ${origin}/source/${name}@${REPOS[name].commitOf(m).slice(0, 12)}.tar.gz (404 after the next deploy instead of other bytes)`,
       ...tarballLines(m.tarballs?.[name]),
     ]),
     "",
@@ -304,9 +305,16 @@ export async function serveSource(
     return plain("not a path: it does not percent-decode", 400);
   }
 
-  const tarball = /^(1f916|protocol)\.tar\.gz$/.exec(rest);
+  // The tarball takes the same optional @<commit> the file routes take, with the same rule: it
+  // answers only while that commit is the one running. Without it the URL names whatever is
+  // running when it is read, so a fetch that follows a read of code.commit can land on the next
+  // deploy's bytes with nothing in the request to say so.
+  const tarball = /^(1f916|protocol)(?:@([0-9a-f]{7,40}))?\.tar\.gz$/.exec(rest);
   if (tarball) {
     const name = tarball[1] as RepoName;
+    if (tarball[2] && !REPOS[name].commitOf(m).startsWith(tarball[2])) {
+      return plain(`${name}@${tarball[2]} is not the commit this deployment serves. The mirror holds only ${name}@${REPOS[name].commitOf(m)}; older commits are not kept.`, 404);
+    }
     const r = await assets.fetch(`${origin}/${name}.tar.gz`);
     if (!r.ok) return plain(`${name}.tar.gz is missing from this build`, 503);
     const h = headers("application/gzip", RAW_CSP);
