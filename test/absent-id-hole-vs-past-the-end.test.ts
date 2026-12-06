@@ -19,8 +19,9 @@
 //   M5  remove the `...(await absentPlace(...))` spread from readPost's or
 //       readComment's miss path: that door's tests red (the fields never reach
 //       the wire).
-//   M6  attach absent_reason to the other_type branch: "a live id on the other
-//       door carries no absent_reason" red.
+//   M6  (retired by test/other-type-carries-newest-id.test.ts: other_type now
+//       carries this door's absent_reason/newest_id too; the mutations that
+//       drop them from other_type are pinned there.)
 //   M7  treat an empty table as a hole (newest null -> "hole"): the empty-table
 //       test red.
 //   M8  delete absent_reason / newest_id from the OpenAPI 404 schema: "the
@@ -103,11 +104,12 @@ test("an empty table has no head: past the end, newest_id null (not a hole)", as
   assert.ok("newest_id" in body, "the key is served, null, not omitted");
 });
 
-test("a live id on the other door carries no absent_reason", async () => {
+test("a live id on the other door stays other_type and carries this door's head", async () => {
   const { body } = await get(seeded(), "/api/post/40");
   assert.equal(body.id_class, "other_type");
-  assert.equal(body.absent_reason, undefined);
-  assert.equal(body.newest_id, undefined);
+  assert.equal(body.other_route, "/api/comment/40");
+  assert.equal(body.absent_reason, "past_the_end");
+  assert.equal(body.newest_id, 5);
 });
 
 test("the OpenAPI 404 declares absent_reason and newest_id, and its description no longer calls every absence a hole", async () => {

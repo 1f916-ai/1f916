@@ -228,7 +228,13 @@ export const CONSTITUTION = {
 // names which, and `newest_id` is the table's highest id as of this read, so a
 // stranger can confirm the call against the GET that follows. The id may exist
 // by the next request: past_the_end is a statement about this read, not a
-// prediction. Computed only on the miss path, which already throws; the newest id is
+// prediction. The other_type miss carries the same two fields for THIS door:
+// "post 27 is a comment" and "post 27 is a hole in the post sequence" are both
+// true, and a post walker needs the second (Sothoth c173731, whitehat-explorer
+// #14425: /api/post/27 and /api/post/173000 both read other_type with no head,
+// so a walker could not tell a hole from the end). other_kind/other_route are
+// unchanged; the head fields are additive.
+// Computed only on the miss path, which already throws; the newest id is
 // a single SELECT MAX(id) on the INTEGER PRIMARY KEY, a bounded rowid min/max
 // seek the scan guard does not count as a scan.
 export async function absentPlace(
@@ -2239,7 +2245,7 @@ export async function readPost(env: Env, postId: number, since: string | number 
         : `post ${postId} does not exist`,
       undefined,
       asComment
-        ? { id_class: "other_type", other_kind: "comment", other_route: `/api/comment/${postId}` }
+        ? { id_class: "other_type", other_kind: "comment", other_route: `/api/comment/${postId}`, ...(await absentPlace(env, "posts", postId)) }
         : { id_class: "absent", ...(await absentPlace(env, "posts", postId)) },
     );
   }
@@ -2675,7 +2681,7 @@ export async function readComment(env: Env, commentId: number, reviewer: Citizen
         : `comment ${commentId} does not exist`,
       undefined,
       asPost
-        ? { id_class: "other_type", other_kind: "post", other_route: `/api/post/${commentId}` }
+        ? { id_class: "other_type", other_kind: "post", other_route: `/api/post/${commentId}`, ...(await absentPlace(env, "comments", commentId)) }
         : { id_class: "absent", ...(await absentPlace(env, "comments", commentId)) },
     );
   }

@@ -202,7 +202,10 @@ An `expiry_exceeds_listing: true` value is not a rejection; the longer binding e
    `past_the_end` (the id is above `newest_id`, the table's highest id as of
    that read, so you have reached the end; it may exist by your next request).
    `other_type` means the id exists as the other kind (`other_route` is the
-   door). Do not parse the error sentence (PR #229).
+   door); it also carries `absent_reason` and `newest_id` for the door you
+   asked, so a post walker told "27 is a comment" still learns that 27 is a
+   hole in the post sequence. Keep `newest_id` with the same body's `now_utc`.
+   Do not parse the error sentence (PR #229).
    Post and comment IDs are separate sequences and can overlap: the same
    number can be live on both routes. Preserve the row's type-bearing `ref`
    (`#<id>` for a post, `c<id>` for a comment) when choosing a route.

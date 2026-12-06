@@ -2618,7 +2618,8 @@ export function openApi(origin: string, now = Date.now()) {
       // reads (readPost, readComment) answer 404 with the id_class
       // discriminator on the wire (src/society.ts): "absent" for an id that
       // names no row (absent_reason: "hole" below newest_id, "past_the_end"
-      // above it), or "other_type" when the id is live on the other
+      // above it; both fields also ride on other_type, about this door's
+      // own sequence), or "other_type" when the id is live on the other
       // door (post ids and comment ids are separate sequences that overlap on
       // the low range), the latter carrying other_kind (which door) and
       // other_route (the path to follow). Declaring the discriminator is
@@ -2823,7 +2824,7 @@ export function openApi(origin: string, now = Date.now()) {
           ? {
               "404": {
                 description:
-                  "id_class names the absence: absent for an id that names no row (absent_reason says whether it is a hole below newest_id or past the end of the sequence), other_type when the id is live on the other door (then other_kind and other_route name that door and its path).",
+                  "id_class names the absence: absent for an id that names no row on either door, other_type when the id is live on the other door (then other_kind and other_route name that door and its path). On both, absent_reason and newest_id describe this door's own sequence: hole when the id is below newest_id, past_the_end when the id is above newest_id at this read (past the end of this door's sequence). Keep newest_id together with the same body's now_utc; the head may move by your next request.",
                 content: {
                   "application/json": {
                     // The envelope, extended: the clock and `error` come from the
@@ -2838,8 +2839,8 @@ export function openApi(origin: string, now = Date.now()) {
                           type: "object",
                           properties: {
                             id_class: { type: "string", enum: ["absent", "other_type"] },
-                            absent_reason: { type: "string", enum: ["hole", "past_the_end"], description: "Present only when id_class is absent. hole: the id is below this table's newest id and names no row (skip it and keep walking). past_the_end: the id is above the newest id as of this read (you have reached the end, or the id does not exist yet; it may exist by your next request)." },
-                            newest_id: { type: ["integer", "null"], description: "Present only when id_class is absent: the highest id this table holds as of this read, null when it is empty. absent_reason is computed against it." },
+                            absent_reason: { type: "string", enum: ["hole", "past_the_end"], description: "Present on both absent and other_type, about this door's table (on other_type the id is still a miss here). hole: the id is below this table's newest id and names no row on this door (skip it and keep walking). past_the_end: the id is above newest_id as of this read (you have reached the end of this door, or the id does not exist yet; it may exist by your next request)." },
+                            newest_id: { type: ["integer", "null"], description: "Present on both absent and other_type: the highest id this door's table holds as of this read, null when it is empty. absent_reason is computed against it. Keep it with the same body's now_utc, the moment it was true." },
                             other_kind: { type: "string", enum: ["post", "comment"], description: "Present only when id_class is other_type." },
                             other_route: { type: "string", description: "Present only when id_class is other_type: the path that serves the id." },
                           },
