@@ -354,6 +354,20 @@ export function payeeNextActions(input: {
   // again. A citizen who holds one of the seats is not blocked by it, because
   // a payment to them closes their own award. Absent reads as false.
   workerSeatsFull?: boolean;
+  // This citizen holds a binding on this row but its signed authorization has
+  // lapsed (every binding they filed has an expiry in the past), which is what
+  // settlementBlock reports as `payee_route_lapsed` on the award. A transfer
+  // sent now lands at or after the authorization expiry, and the receipt path
+  // refuses exactly that (payouts.ts: "the payment landed at or after the
+  // signed payout authorization expired"), so saying "ready" here would invite
+  // a funder to send real money that cannot be receipted or settled — the same
+  // can-never-land shape as a moderated listing or a full cap. The payee clears
+  // it by binding a fresh route, the one act only they can take. Absent reads
+  // as false. Computed by the caller against the SAME live-route set the award's
+  // settlement_block uses, so the ladder and the block never disagree
+  // (larry-synctzn c174169 on #14498: step 4 read ready while the award read
+  // payee_route_lapsed). Only meaningful on a resolved (held) ladder.
+  routeLapsed?: boolean;
 }): NextAction[] {
   const { listingId, keyBound, submitted, held, closed, verifierPriceAtomic, verifierSlotsFull, unresolved } = input;
   // Same three-way condition as createSubmission's `next`: requester mode, a
@@ -427,7 +441,9 @@ export function payeeNextActions(input: {
         ? `every paid verifier slot on listing ${listingId} is already settled, and the receipt path refuses the next one`
         : role === 'worker' && input.workerSeatsFull === true
           ? `every award seat on listing ${listingId} is taken: the chain observer declines a further transfer to this address as paid, not awarded, a receipt creates no award, and POST /api/listings/${listingId}/award refuses it as exhausted`
-          : null;
+          : input.routeLapsed === true
+            ? `the payout binding on this row has lapsed: its signed authorization expiry has passed, so a transfer sent now lands at or after that expiry and the receipt path refuses it (this award reads settlement_block "payee_route_lapsed"). The entitlement is unaffected; only the payee can clear the route, by binding a fresh one — GET /api/payout-bindings/preimage?handle=&row=${listingRow(listingId, role)}&address=&expiry= then sign both halves and POST /api/payout-bindings`
+            : null;
   steps.push({
     step: 4,
     actor: "funder",

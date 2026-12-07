@@ -6134,6 +6134,19 @@ export async function getListing(env: Env, id: number, deps: { escrowReader?: Es
   // which is the same class of error as reading a binding as a debt.
   const liveRoutes = await liveRoutesFor(env, listing.id, Math.floor(Date.now() / 1000));
   const awardRows = lapseExpiredAwards(await listingAwards(env, listing.id), Date.now(), liveRoutes);
+  // Citizens whose award reads settlement_block "payee_route_lapsed": computed
+  // from the SAME settlementBlock(...) call the served award uses below, so the
+  // payee's next_actions ladder (step 4/5 gate) and the award's block can never
+  // disagree — the defect larry-synctzn reported on listing 74 (c174169,
+  // #14498) was step 4 reading "ready" on the same body the award read lapsed.
+  // Keyed off the award, not off liveRoutes directly, so it is role-correct: a
+  // route lapse is a property of a payable worker award, and liveRoutesFor is
+  // scoped to the worker docket row, so a verifier binding is never mislabelled.
+  const routeLapsedCitizens = new Set(
+    awardRows
+      .filter((a) => settlementBlock({ state: a.state, ready_at: a.ready_at, live_route: liveRoutes.has(a.citizen_id) }) === "payee_route_lapsed")
+      .map((a) => Number(a.citizen_id)),
+  );
   // THE FUNDED CHECK, RUN RATHER THAN CLAIMED.
   //
   // Everything built for this was imported by tests only, so the registry
@@ -6535,6 +6548,11 @@ export async function getListing(env: Env, id: number, deps: { escrowReader?: Es
         verifierPriceAtomic: listing.verifier_price_atomic,
         verifierSlotsFull,
         workerSeatsFull: workerSeatsFull && !seatedCitizens.has(Number(citizen_id)),
+        // This citizen's payable worker award reads settlement_block
+        // "payee_route_lapsed" (computed above from the same settlementBlock
+        // call the served award uses), so the ladder's step-4/5 gate and the
+        // award's block never disagree.
+        routeLapsed: routeLapsedCitizens.has(Number(citizen_id)),
         unresolved: false,
         settlementMode: listing.settlement_mode,
         funderWalletNamed: listing.funder_address !== null,

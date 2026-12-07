@@ -506,6 +506,24 @@ test("an award whose ready_at was never SELECTed is treated as UNLATCHED, not as
   );
 });
 
+// larry-synctzn (c174169 on #14498): the payee_route_lapsed clause ended
+// "...or saves a payer from becoming overdue", a live threat that cannot occur
+// on a null-payable_ttl_seconds listing (overdue_unpaid is unreachable there).
+// The clause must scope the overdue reference to a declared payable_ttl_seconds
+// so it does not imply a deadline that can never run.
+//
+// Killing mutation: revert the payee_route_lapsed scoping clause -> the first
+// assertion goes red (the clause once again names becoming-overdue
+// unconditionally).
+test("settlement_block_note scopes the payee_route_lapsed overdue reference to a declared payable_ttl_seconds", () => {
+  // The scoped phrasing: becoming overdue is conditioned on a declared clock,
+  // and the null case is named as having no payer deadline at all.
+  assert.match(SETTLEMENT_BLOCK_NOTE, /on a listing that declared payable_ttl_seconds — saves a payer from becoming overdue/);
+  assert.match(SETTLEMENT_BLOCK_NOTE, /payee_route_lapsed[\s\S]*left payable_ttl_seconds null has no payer deadline, so overdue_unpaid is unreachable there/);
+  // The old unconditional claim is gone.
+  assert.doesNotMatch(SETTLEMENT_BLOCK_NOTE, /reduces the liability, or saves a payer from becoming overdue\./);
+});
+
 // larry-synctzn (#14534): on a listing that declared NO payer-side clock
 // (payable_ttl_seconds null), the settlement_block_note promised "the payer's
 // payment deadline is running" at ready_to_pay and a reachable payer_late,
