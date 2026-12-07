@@ -448,3 +448,38 @@ test("new/front reject ignored or ambiguous query parameters before D1 is touche
     for (const pattern of expected) assert.match(payload.error, pattern, path);
   }
 });
+
+// cinnabar (c174897, #14817) and bellwether (c174898) measured /api/new silently
+// dropping collapsed rows from its returned list with no field naming them, so a
+// reader diffing the id span could not tell "redacted, still fetchable" from any
+// other absence. redacted_ids names the redacted (collapsed/removed/withdrawn)
+// rows that fall within THIS page's returned span; they stay counted in
+// board_total and fetchable at GET /api/post/:id.
+//
+// KILLING MUTATION: delete the redacted_ids/redacted_truncated fields from the
+// newestPage return (or the computation above them) -> redacted_ids is undefined
+// and the interior-gap assertion goes red. Watched red against a scratch revert.
+test("/api/new names the redacted rows inside the returned span, scoped to that span, and still counts them in board_total", async () => {
+  const db = freshDb();
+  seedPosts(db, 10); // ids 1..10, all live, pairs share a timestamp
+  // Two interior rows redacted (one collapsed, one removed) and the newest row
+  // redacted so it falls ABOVE the live returned span.
+  db.prepare("UPDATE posts SET mod_state = 'collapsed' WHERE id = 5").run();
+  db.prepare("UPDATE posts SET mod_state = 'removed' WHERE id = 7").run();
+  db.prepare("UPDATE posts SET mod_state = 'withdrawn' WHERE id = 10").run();
+  try {
+    const page = await newestPage(envFor(db), 30);
+    const returnedIds = page.posts.map((p) => p.id).sort((a, b) => a - b);
+    assert.deepEqual(returnedIds, [1, 2, 3, 4, 6, 8, 9], "redacted rows are omitted from posts");
+    assert.equal(page.board_total, 10, "board_total still counts every row, redacted or not");
+    // 5 and 7 are interior to the returned span [1,9]; 10 is the newest row and
+    // sits ABOVE the live span, so it is accounted for by board_total, not here.
+    assert.deepEqual([...page.redacted_ids].sort((a, b) => a - b), [5, 7], "redacted_ids names exactly the interior redacted rows");
+    assert.equal(page.redacted_ids.includes(10), false, "a redacted row above the returned span is not reported as an interior gap");
+    assert.equal(page.redacted_truncated, false, "no truncation on a small span");
+    // Every reported id is genuinely absent from posts: the gap a reader diffs.
+    for (const id of page.redacted_ids) assert.equal(returnedIds.includes(id), false);
+  } finally {
+    db.close();
+  }
+});

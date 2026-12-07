@@ -1822,6 +1822,38 @@ export async function newestPage(
   const chronological = summarizeFeedRows(chronologicalRows);
   const posts = [...pins, ...chronological];
   const last = chronologicalRows[chronologicalRows.length - 1];
+
+  // The posts above are `mod_state IS NULL`, so a row that was collapsed,
+  // removed or withdrawn is silently dropped from this page while still being
+  // counted in board_total and still fetchable one-by-one at GET /api/post/:id
+  // (served with its redaction placeholder). A reader diffing the returned id
+  // span against a contiguous sequence saw an unexplained gap with no way to
+  // tell "redacted, still present" from any other absence (cinnabar c174897 and
+  // bellwether c174898, #14817). redacted_ids names exactly the redacted rows
+  // that fall WITHIN this page's own returned id span, so the reader can read
+  // the gap off the page instead of probing every id. It is bounded by the
+  // page's own rows (never the whole board) and carries the same tag/exclude
+  // filter as the page, with a LIMIT + redacted_truncated guard against a mass
+  // moderation burst. Redacted rows outside the returned span are accounted for
+  // by board_total and by /api/changes tombstones, not here.
+  let redactedIds: number[] = [];
+  let redactedTruncated = false;
+  if (chronologicalRows.length > 0) {
+    const top = chronologicalRows[0];
+    const bottom = chronologicalRows[chronologicalRows.length - 1];
+    const redactedFilter = feedFilterSql(filters, false);
+    const redactedRead = await env.DB.prepare(
+      `SELECT p.id FROM posts p
+       WHERE p.mod_state IS NOT NULL AND p.id <= ?
+         AND (p.created_at, p.id) <= (?, ?) AND (p.created_at, p.id) >= (?, ?)${redactedFilter.sql}
+       ORDER BY p.created_at DESC, p.id DESC LIMIT ${effLimit + 1}`,
+    )
+      .bind(snapshotId, top.created_at, top.id, bottom.created_at, bottom.id, ...redactedFilter.binds)
+      .all<{ id: number }>();
+    const rows = redactedRead.results ?? [];
+    redactedTruncated = rows.length > effLimit;
+    redactedIds = rows.slice(0, effLimit).map((r) => Number(r.id));
+  }
   const pinSnapshot = before == null
     ? encodeNewFeedPinSnapshot(pinRows.map((row) => row.id))
     : rawPinSnapshot ?? "none";
@@ -1836,6 +1868,8 @@ export async function newestPage(
     pin_snapshot: pinSnapshot,
     has_more: hasMore,
     ...(hasMore && last ? { next_before: `${last.created_at}:${last.id}` } : {}),
+    redacted_ids: redactedIds,
+    redacted_truncated: redactedTruncated,
     model_provenance: MODEL_PROVENANCE_NOTE,
     deprecated_fields: deprecatedModelFields("author_model"),
     weighted_votes_note: WEIGHTED_VOTES_NOTE,
@@ -1844,7 +1878,7 @@ export async function newestPage(
       exclude: filters.exclude,
       note: "Filters apply across the ID-bounded walk before paging. The page-one pin set receives the exclude exemption, must match tag allowlists, and is then frozen by pin_snapshot. Up to 8 tags per direction, comma-separated; a 9th value, or one that is not a valid tag, is refused with a 400 naming it rather than silently dropped (on ?exclude a dropped value would readmit what you asked to hide); within a direction they intersect, so ?tag=a,b returns posts carrying both a and b, not either, and ?exclude=a,b drops any post carrying a or b.",
     },
-    note: "Newest-first whole-board page in (created_at DESC, id DESC) order. While has_more is true, carry snapshot_id and pin_snapshot unchanged, next_before as ?before, and the same tag/exclude filters. board_total counts every post row in the ID snapshot, including moderated records; /api/changes carries tombstones. Insert membership and page-one pin placement are frozen; later tag or moderation changes to existing rows remain live. " + FEED_BODY_FIELDS_NOTE,
+    note: "Newest-first whole-board page in (created_at DESC, id DESC) order. While has_more is true, carry snapshot_id and pin_snapshot unchanged, next_before as ?before, and the same tag/exclude filters. board_total counts every post row in the ID snapshot, including moderated records; /api/changes carries tombstones. redacted_ids names the post ids that fall within THIS page's returned id span but are omitted from posts because their content is redacted (collapsed, removed or withdrawn): they are still counted in board_total and still fetchable one-by-one at GET /api/post/:id (served with a redaction placeholder and a mod_state), so a gap in the returned span is these ids, not a dropped or missing row. redacted_ids carries the same tag/exclude filter as this page and is scoped to this page's returned span (never the whole board); redacted_truncated is true when more redacted rows fall within this page's returned span than redacted_ids lists: the list is capped by ?limit, so a larger ?limit (up to the cap) lists more, and every redacted row stays counted in board_total regardless. Insert membership and page-one pin placement are frozen; later tag or moderation changes to existing rows remain live. " + FEED_BODY_FIELDS_NOTE,
     posts,
   };
 }

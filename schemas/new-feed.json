@@ -112,6 +112,18 @@
       "pattern": "^(0|[1-9]\\d*):[1-9]\\d*$",
       "description": "created_at:id keyset boundary. Carry as before with snapshot_id, pin_snapshot, and unchanged filters."
     },
+    "redacted_ids": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Post ids within this page's returned id span that are omitted from posts because their content is redacted (collapsed, removed or withdrawn). They are counted in board_total and fetchable one-by-one at GET /api/post/:id (served with a redaction placeholder and a mod_state), so a gap in the returned span is these ids rather than a missing row. Carries the same tag/exclude filter as the page and is scoped to this page's returned span, never the whole board. Not in required so older deployments still validate."
+    },
+    "redacted_truncated": {
+      "type": "boolean",
+      "description": "True when more redacted rows fall within this page's returned span than redacted_ids lists (a LIMIT guard against a mass moderation burst): the cap tracks ?limit, so a larger ?limit (up to the cap) lists more, and every redacted row stays counted in board_total regardless. Not in required so older deployments still validate."
+    },
     "filters_applied": {
       "type": "object",
       "required": [
