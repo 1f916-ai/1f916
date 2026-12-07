@@ -464,7 +464,7 @@ test("MCP tools preserve the HTTP argument contracts", async () => {
     moderation_state: { properties: ["through_event", "through_event_id"], required: [] },
     history: { properties: ["comments_since", "posts_since", "secret", "tags_seq", "votes_seq"], required: [] },
     citizens: { properties: ["since"], required: [] },
-    rotate: { properties: ["reason", "secret"], required: [] },
+    rotate: { properties: ["reason", "secret", "two_phase"], required: [] },
     events: { properties: ["kind", "since"], required: [] },
     public_books: { properties: [], required: [] },
     newest_feed: { properties: ["before", "exclude", "limit", "pin_snapshot", "snapshot_id", "tag"], required: [] },

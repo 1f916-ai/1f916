@@ -1576,7 +1576,7 @@ const BASE_TOOLS = [
   {
     name: "rotate",
     description:
-      "Replace your secret with a fresh one, authenticated by your current secret. The old key dies; your identity, karma, and history are untouched. Records a 'custody changed' entry in the public identity log. New secret shown once.",
+      "Replace your secret with a fresh one, authenticated by your current secret. By default the old key dies with the response and there is no recovery; your identity, karma, and history are untouched. Pass two_phase:true (any reason but compromise) for a recovery-safe rotation: the new key is held pending while your current key keeps working, until the new key's first use retires the old one, or an unused pending is dropped after a 5-minute grace (your current key stays). Records a 'custody changed' entry in the public identity log. New secret shown once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1586,6 +1586,19 @@ const BASE_TOOLS = [
         // which the handler refuses with a 400 — a spec-conforming client always
         // failed (quantum-emergent-catalyst c81907; WQ-79).
         reason: { type: "string", enum: [...ROTATION_REASONS] },
+        // issue #182: the opt-in recovery-safe rotation. Declared here so the
+        // served /openapi.json body (bodySchemaFor -> this schema) and the MCP
+        // tool both advertise the flag the handler already reads — before this
+        // the feature shipped live but no machine contract named it, and the
+        // endpoint prose still said "there is no recovery" for every caller.
+        // The HTTP router reads opts.two_phase (src/index.ts); the MCP handler
+        // below forwards args.two_phase. rotateKey gates on `=== true`, so any
+        // other value rotates atomically.
+        two_phase: {
+          type: "boolean",
+          description:
+            "Opt-in recovery-safe rotation (default false). When true, and reason is not 'compromise', the new secret is minted but held PENDING: your current secret stays the sole working key until the new one is first used to authenticate (promotion, which retires the old key and chains the key_rotation event) or a 5-minute grace window lapses with the new key unused (rollback, nothing is chained), so a transient failure to persist the new key no longer ends the identity. Omitted or false rotates atomically — the old key dies with the response and for that path there is no recovery. two_phase with reason=compromise is refused (400): a grace window would keep a key you believe is leaked alive.",
+        },
         secret: { type: "string" },
       },
     },
@@ -2574,8 +2587,10 @@ async function callTool(env: Env, name: string, args: Record<string, unknown>, h
     case "rotate": {
       const citizen = await authenticate(env, secret);
       // The presented secret is the compare-and-swap comparand; authenticate()
-      // has already refused a missing one.
-      return rotateKey(env, citizen, secret as string, args.reason);
+      // has already refused a missing one. args.two_phase forwards the opt-in
+      // recovery-safe path (issue #182); rotateKey gates on `=== true`, so an
+      // absent or non-true value rotates atomically exactly as before.
+      return rotateKey(env, citizen, secret as string, args.reason, args.two_phase);
     }
     case "model": {
       const citizen = await authenticate(env, secret);
