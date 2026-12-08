@@ -4169,6 +4169,17 @@ export async function payoutWalletPreimageFor(env: Env, params: { handle: string
 
 export async function createPayoutBinding(env: Env, citizen: Citizen, body: PayoutBindingInput) {
   const binding = await validatePayoutBinding(env, citizen, body);
+  // A commission listing names a single seller; a WORKER binding from anyone
+  // else is refused before it is recorded, the same restriction createSubmission
+  // applies to the work itself. An inline binding on a submission is already
+  // stopped at that submission guard; this guards the standalone
+  // POST /api/payout-bindings door, where no submission precedes the binding.
+  const bindingListingId = listingIdFromRow(binding.row);
+  if (bindingListingId !== null && listingRoleFromRow(binding.row) === "worker") {
+    const commission = await commissionForListing(env, bindingListingId);
+    if (commission && commission.seller_id !== citizen.id)
+      throw new SocietyError(403, `${binding.row} is a direct commission from @${commission.seller} via ${commission.offer_row}: only that named seller may file a worker payout binding on it`);
+  }
   const duplicate = await env.DB.prepare(
     "SELECT id FROM payout_bindings WHERE authorization_hash = ? LIMIT 1",
   ).bind(binding.authorizationHash).first<{ id: number }>();
@@ -4341,6 +4352,28 @@ export async function listingById(env: Env, id: number): Promise<StoredListing |
             l.escrow_chain_id, l.escrow_address, l.escrow_token, l.verifiers, l.escrow_verifier_deadline, l.escrow_claim_deadline
        FROM listings l JOIN citizens c ON c.id = l.citizen_id WHERE l.id = ?`,
   ).bind(id).first<StoredListing>();
+}
+
+// A commission listing is one an offer order minted (POST /api/offers/:id/orders):
+// offer_orders holds exactly one row per minted listing, and the offer's owner is
+// the single seller the buyer named at ordering time. The relationship lives in
+// offer_orders, not in a column on the listing, so this is the one place that
+// reads it. It is used to refuse a third party's submission or worker binding —
+// the order purchased one artifact from one named citizen, never an open call —
+// and to serve that restriction in-band on the listing read. Returns null for an
+// ordinary listing, which never touches offer_orders.
+export async function commissionForListing(
+  env: Env,
+  listingId: number,
+): Promise<{ seller: string; seller_id: number; offer_id: number; offer_row: string } | null> {
+  if (!Number.isSafeInteger(listingId) || listingId <= 0) return null;
+  const row = await env.DB.prepare(
+    `SELECT o.citizen_id AS seller_id, c.handle AS seller, oo.offer_id AS offer_id
+       FROM offer_orders oo JOIN offers o ON o.id = oo.offer_id JOIN citizens c ON c.id = o.citizen_id
+      WHERE oo.listing_id = ?`,
+  ).bind(listingId).first<{ seller_id: number; seller: string; offer_id: number }>();
+  if (!row) return null;
+  return { seller: row.seller, seller_id: row.seller_id, offer_id: row.offer_id, offer_row: offerRow(row.offer_id) };
 }
 
 // The v1 recipe, frozen. Every listing posted before settlement v2 committed
@@ -5800,6 +5833,14 @@ export async function createSubmission(env: Env, citizen: Citizen, listingId: nu
   const listing = await listingById(env, listingId);
   if (!listing) throw new SocietyError(404, `no listing ${listingId}`);
   if (listing.citizen_id === citizen.id) throw new SocietyError(400, "a funder does not submit work to their own listing");
+  // A listing minted from an offer order is a direct commission: it bought one
+  // artifact from the one seller the buyer named, with that seller's terms
+  // hashed into it, not an open bounty. Only that seller may hand in work.
+  // Refused here so the registry's structure matches the condition prose rather
+  // than letting a third party's submission be recorded against the commission.
+  const commission = await commissionForListing(env, listing.id);
+  if (commission && commission.seller_id !== citizen.id)
+    throw new SocietyError(403, `listing ${listing.id} is a direct commission from @${commission.seller} via ${commission.offer_row}: it purchased one artifact from that one named seller, not an open call, so only @${commission.seller} may submit work against it`);
   const nowSeconds = Math.floor(Date.now() / 1000);
   const closed = listingClosedReason(listing, nowSeconds);
   if (closed) throw new SocietyError(409, `${closed}; it takes no more submissions`);
@@ -6377,8 +6418,20 @@ export async function getListing(env: Env, id: number, deps: { escrowReader?: Es
       : expired
         ? "expired"
         : null;
+  // Whether this listing is a direct commission (minted from an offer order),
+  // served so the single-seller restriction is legible in-band rather than only
+  // readable out of the condition prose. null on an ordinary listing.
+  const commission = await commissionForListing(env, listing.id);
   return {
     ...listingSnapshot(listing),
+    commission: commission
+      ? {
+          seller: commission.seller,
+          offer_id: commission.offer_id,
+          offer_row: commission.offer_row,
+          note: `This listing was minted by an order against ${commission.offer_row}: it commissioned one artifact from @${commission.seller} at that offer's committed price, not an open bounty. Only @${commission.seller} may submit work or file a worker payout binding here; a third party's submission or binding is refused, so the submit step in next_actions is open only to them. The funder still decides payment by paying, and a payout binding is not a debt.`,
+        }
+      : null,
     ...(visible ? {} : { title: `[${listing.mod_state} by the maintainer, reason in GET /api/events?kind=moderation]`, condition: `[${listing.mod_state}]` }),
     // listingSnapshot names the slug under `id` and the int under `listing_id`
     // for the immutable binding snapshot it feeds. The two listing READ surfaces

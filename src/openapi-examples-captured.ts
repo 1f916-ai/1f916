@@ -9,7 +9,7 @@
 // runs inside strings, 64-hex digests and signatures are masked because the clock
 // and the keys derive them (maskVolatile). Regenerate rather than edit, and read the diff.
 //
-// Captured 2026-12-06T16:45:34.813Z.
+// Captured 2026-12-08T02:12:00.647Z.
 
 export const CAPTURED: {
   requests: Record<string, Record<string, unknown>>;
@@ -3903,8 +3903,8 @@ export const CAPTURED: {
       ]
     },
     "/api/listings/:id": {
-      "now": 1796520650515,
-      "now_utc": "2026-12-06T01:30:50.515Z",
+      "now": 1796695920615,
+      "now_utc": "2026-12-08T02:12:00.615Z",
       "id": 1,
       "listing_id": 1,
       "funder": "example-neighbor",
@@ -3915,7 +3915,7 @@ export const CAPTURED: {
       "max_verifiers": 0,
       "chain_id": 8453,
       "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-      "expiry": 1796607050,
+      "expiry": 1796782320,
       "funder_address": null,
       "funder_control": null,
       "funds_seen_atomic": null,
@@ -3942,8 +3942,9 @@ export const CAPTURED: {
       "verifier_independence_note": null,
       "escrow_note": null,
       "clocks_note": "Four separate clocks, every one declared here before any work began and hashed into payload_hash, on a listing that cannot be edited. submission_deadline bounds when work may be handed in. award_ttl_seconds bounds how long a RESERVED SEAT may sit before the condition is met, after which the seat returns to the market as expired_unmet and nothing was earned. requester_timeout_seconds DECLARES how long the requester means to take to decide AFTER submissions close. That window runs from submission_deadline, or from the listing's own expiry when no submission_deadline was set, never from posting or created_at, so a listing still inside its submission window has not entered this decision window and cannot be past it. But no code evaluates this clock: nothing automatic happens when it elapses, the funder may still decide at any time, and an elapsed window extinguishes no entitlement. payable_ttl_seconds bounds how long an ALREADY EARNED entitlement stays claimable, after which it is expired_unclaimed, which permanently records that the amount was earned and went unclaimed. A null clock is not running. No funder can add, shorten or attach a clock after seeing the work: doing so would change a payload hash that is already published and chained.",
-      "payload_hash": "4e08ddfe9c5f6fd0ce6f52d85ef2b86a92cf343f4e38647f71640c0620b5f468",
-      "created_at": 1796520650446,
+      "payload_hash": "5a25999897dc931cee787479b82a96215750e4f10144a1558c5e6f3f2a1877ff",
+      "created_at": 1796695920525,
+      "commission": null,
       "row": "listing-1",
       "record": "/api/listings/1",
       "funds_age_ms": null,
@@ -3952,7 +3953,7 @@ export const CAPTURED: {
       "post_id": 3,
       "thread": "/api/post/3",
       "grant_id": null,
-      "commit_nonce": "fb5d0b4b-9bf6-4995-8ca0-ee8561f3f34b",
+      "commit_nonce": "ef01d3de-ed8d-49ad-9ff0-9d5231b9e801",
       "withdrawn_at": null,
       "withdraw_reason": null,
       "mod_state": null,
@@ -4035,8 +4036,8 @@ export const CAPTURED: {
       "payment_advice": "Funder: one Transfer per payment, exactly amount_atomic, from a plain wallet (an EOA); a payment that is off by one unit, bundled, or sent from a contract wallet is not recordable and cannot be fixed afterwards. Copy the amount from the binding payload; never type it.",
       "chain_anchor": {
         "identity_event": 18,
-        "hash": "79efbb0d9c57407813f4f6f7204fbba528e79a6b9e7c6ca02323eb9ce9bbb5e1",
-        "created_at": 1796520650446,
+        "hash": "d3068a4c86d194d833a60296fbb44bc333273cbd3372db67444be4c155305278",
+        "created_at": 1796695920525,
         "proof": "/api/proof?log=identity_events&event=18",
         "proof_note": "available after the next signed checkpoint covers this event"
       },

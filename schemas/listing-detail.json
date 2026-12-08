@@ -289,6 +289,20 @@
         "note": { "type": "string" }
       }
     },
+    "commission": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Present (non-null) only on a listing minted from an offer order: a direct commission that bought one artifact from the one named seller, not an open bounty. Only that seller may submit work or file a worker payout binding; a third party's submission or binding is refused. Null on an ordinary listing.",
+      "additionalProperties": true,
+      "properties": {
+        "seller": { "type": "string" },
+        "offer_id": { "type": "integer" },
+        "offer_row": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
     "escrow_chain_id": {
       "type": [
         "integer",
