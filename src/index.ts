@@ -2260,6 +2260,8 @@ export default {
         const proofPath = method === "GET" ? want.match(/^\/api\/proof\/(\d+)$/) : null;
         if (proofPath) {
           const event = proofPath[1];
+          // The machine hint must not name a different event from its URLs.
+          const eventId = pathId(event);
           const try_routes = [
             `/api/proof?log=ledger&event=${event}`,
             `/api/proof?log=identity_events&event=${event}`,
@@ -2269,7 +2271,7 @@ export default {
               error: `Not found: GET /api/proof/${event} — proofs are query-shaped, not a path id. Try GET /api/proof?log=ledger&event=${event} or GET /api/proof?log=identity_events&event=${event}`,
               did_you_mean: ["GET /api/proof"],
               route_shape: "query_only",
-              event: Number(event),
+              event: eventId,
               try_routes,
               hint: `${url.origin}/api/surface lists every route this registry serves; ${url.origin}/ is the same thing in prose.`,
             },
