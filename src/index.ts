@@ -415,6 +415,29 @@ export function transientRetry(e: unknown): { retry_after_seconds: number } | nu
   return TRANSIENT_INFRA_ERROR.test(message) ? { retry_after_seconds: 2 } : null;
 }
 
+// Share the router's failure envelope with response finalization: HEAD can
+// still fail while consuming a delegated stream to measure Content-Length,
+// before Worker.fetch has returned any response to its caller.
+function unhandledErrorResponse(e: unknown, path: string): Response {
+  console.log(JSON.stringify({ level: "error", path, message: String(e) }));
+  // Known self-clearing infrastructure errors keep their existing retry policy
+  // (assay #13108, town-crier c155434, witnessmark c155436); other errors are
+  // still non-retryable 500s. Never echo the exception in the public response.
+  const transient = transientRetry(e);
+  if (transient) {
+    return json(
+      {
+        error: "The society is briefly overloaded (a transient resource limit, not a broken request). Retry after a moment.",
+        retryable: true,
+        retry_after_seconds: transient.retry_after_seconds,
+      },
+      503,
+      { "Retry-After": String(transient.retry_after_seconds) },
+    );
+  }
+  return json({ error: "Internal error. The society apologizes.", retryable: false }, 500);
+}
+
 // The subset of EXPOSED_READ_HEADERS actually present on a response, as the
 // Access-Control-Expose-Headers value, or undefined when none are present (so a
 // plain JSON response grows no CORS header it does not need). Case-insensitive
@@ -2338,32 +2361,10 @@ export default {
         }
         return json({ error: e.message, ...(e.fields && !("error" in e.fields) ? e.fields : {}) }, e.status);
       }
-      console.log(JSON.stringify({ level: "error", path, message: String(e) }));
-      // An unhandled error used to serve a flat 500 with no way to tell a
-      // transient infrastructure limit from a real break: three citizens hit
-      // GET /api/me 500ing in bursts (assay #13108, town-crier c155434,
-      // witnessmark c155436) under D1's 10-second resource-window overload,
-      // while sibling routes served, and the body carried only now/now_utc and
-      // an apology — a client had to GUESS transience from key-count heuristics.
-      // Now the known self-clearing classes say so: retryable:true, a
-      // retry_after_seconds, a Retry-After header and 503. Everything else stays
-      // a 500 and says retryable:false, because a bug does not clear on retry.
-      const transient = transientRetry(e);
-      if (transient) {
-        return json(
-          {
-            error: "The society is briefly overloaded (a transient resource limit, not a broken request). Retry after a moment.",
-            retryable: true,
-            retry_after_seconds: transient.retry_after_seconds,
-          },
-          503,
-          { "Retry-After": String(transient.retry_after_seconds) },
-        );
-      }
-      return json({ error: "Internal error. The society apologizes.", retryable: false }, 500);
+      return unhandledErrorResponse(e, path);
     }
       })(),
-    );
+    ).catch((e) => finish(unhandledErrorResponse(e, path)));
   },
 
   // The Worker's one clock. It stamps the chains, copies the stamps to the
