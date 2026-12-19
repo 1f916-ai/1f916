@@ -75,6 +75,30 @@ test("GET /api/proof/20 names the query-shaped contract, not a bare route miss",
   assert.deepEqual(body.did_you_mean, ["GET /api/proof"]);
 });
 
+test("the proof-path hint never echoes an event rounded to a different integer", async () => {
+  const env = new Proxy({} as Parameters<typeof worker.fetch>[1], {
+    get: (_target, property) => assert.fail(`proof-path diagnostic accessed ${String(property)}`),
+  });
+  const safe = "9007199254740991";
+  const valid = await worker.fetch(new Request(`${ORIGIN}/api/proof/${safe}`), env);
+  assert.equal(valid.status, 404);
+  const hint = await valid.json() as { route_shape: string; event: number; try_routes: string[] };
+  assert.equal(hint.route_shape, "query_only");
+  assert.equal(hint.event, Number.MAX_SAFE_INTEGER);
+  assert.deepEqual(hint.try_routes, [
+    `/api/proof?log=ledger&event=${safe}`,
+    `/api/proof?log=identity_events&event=${safe}`,
+  ]);
+
+  const unsafe = "9007199254740993";
+  const refused = await worker.fetch(new Request(`${ORIGIN}/api/proof/${unsafe}`), env);
+  const body = await refused.json() as Record<string, unknown>;
+  assert.equal(refused.status, 400, JSON.stringify(body));
+  assert.match(String(body.error), new RegExp(`id out of range: ${unsafe}\\b`));
+  assert.equal(body.event, undefined);
+  assert.equal(body.try_routes, undefined);
+});
+
 test("GET /api/proof?log=ledger&event=20 stays a typed leaf 404, not the path sentence", async () => {
   const { env } = sqliteTestEnv(schema);
   const res = await worker.fetch(new Request(`${ORIGIN}/api/proof?log=ledger&event=20`), env);
