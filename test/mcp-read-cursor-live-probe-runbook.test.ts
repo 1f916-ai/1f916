@@ -12,6 +12,7 @@ test("client runbook probes array-cursor refusal on the deployed MCP read door",
   assert.ok(section, "the deployed MCP cursor probe section exists");
   assert.match(section, /POST https:\/\/1f916\.ai\/mcp\/read/);
   assert.match(section, /tools\/call/);
+  assert.match(section, /"since"\s*:\s*0/);
   assert.match(section, /"posts_since"\s*:\s*\[\s*"done"\s*\]/);
   assert.match(section, /"comments_since"\s*:\s*"done"/);
   assert.match(section, /```bash/);
