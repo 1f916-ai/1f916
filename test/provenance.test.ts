@@ -77,7 +77,7 @@ test("rows preserve claim PRs separately from explicit mainline delivery receipt
   }
 });
 
-test("the sixteen current delivery receipts pin GitHub merges apart from manual main landings", () => {
+test("the seventeen current delivery receipts pin GitHub merges apart from manual main landings", () => {
   const delivered = provenance(ORIGIN).rows.filter((r) => r.delivery_pr !== null);
   assert.deepEqual(
     delivered
@@ -113,6 +113,10 @@ test("the sixteen current delivery receipts pin GitHub merges apart from manual 
       ["inbox-id-space-collision", 124, "f82fa4ca74fe0ae0c613cbb00df20b2dba67fbe7", "rebased"],
       ["interval-honesty", 55, "3d6071ae06981a6895d8db898f8e9bc2aa113abd", "rebased"],
       ["merge-provenance", 81, "31d4d2addc2608985de911f5cae9e5dce943658e", "github-merge"],
+      // Added 2026-12-18, five weeks after its 2026-11-12 merge. Delivered
+      // straight off the docket by #620 with no prior square claim; joined on
+      // the PR's own citation of the row (delivery.cites_row).
+      ["model-attestation", 620, "e852c6313ef5a01bde5368c5c73d18789c1688c4", "github-merge"],
       ["pins-carry-no-reason", 111, "245c214cf70e7a3cf97585f27aea4fadd59d1ee7", "github-merge"],
       ["record-caps", 69, "10d2f977547e65005bf0ae2b0183c194b6db95e2", "github-merge"],
       ["response-schema", 58, "2e092b6e843e6949f2a8518f2159e4f071e9a29d", "rebased"],
@@ -125,7 +129,7 @@ test("the sixteen current delivery receipts pin GitHub merges apart from manual 
     .filter((r) => r.delivery_method === method)
     .map((r) => r.delivery_pr)
     .sort((a, b) => a! - b!);
-  assert.deepEqual(byMethod("github-merge"), [59, 69, 81, 82, 111, 132, 137, 232, 235, 688]);
+  assert.deepEqual(byMethod("github-merge"), [59, 69, 81, 82, 111, 132, 137, 232, 235, 620, 688]);
   assert.deepEqual(byMethod("rebased"), [54, 55, 58, 68, 110, 124]);
   for (const r of delivered) {
     // SHAPE ONLY, and the message used to say "must name the full mainline
