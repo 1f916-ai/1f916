@@ -17105,6 +17105,29 @@ const ONCHAIN_REFRESH_BUDGET_MS = 4_000;
 let onchainCache: { cents: number | null; at: number } | null = null;
 let onchainLastGood: { cents: number; at: number } | null = null;
 let onchainInFlight: Promise<{ cents: number | null; at: number }> | null = null;
+let onchainInFlightSince = 0;
+
+// A shared refresh can be lost without ever settling. It belongs to the request
+// that started it, and when that reader disconnects Workers cancels the request
+// and everything it was awaiting: no result, no rejection, no finally. The slot
+// then holds a promise that will never settle, and before 2026-12-20 every later
+// reader on that instance joined it. Reproduced in workerd: one reader leaving
+// mid-read, then every following request hung with no RPC call made.
+//
+// So nobody waits on a shared refresh past the budget that bounds a live one,
+// and a slot older than that is abandoned. null means it did not settle in time.
+const IN_FLIGHT_GRACE_MS = 500;
+async function settledWithin<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 // Exported for the stall simulation the docket row's acceptance requires:
 // the failure only appears when every provider is unreachable, which cannot be
@@ -17114,7 +17137,9 @@ export async function readOnchainUsdcCents(env: Env): Promise<{ cents: number | 
   if (onchainCache && now - onchainCache.at < ONCHAIN_TTL_MS) {
     return { cents: onchainCache.cents, at: onchainCache.cents === null ? null : onchainCache.at, stale: false };
   }
-  if (!onchainInFlight) {
+  const lostAfter = ONCHAIN_REFRESH_BUDGET_MS + IN_FLIGHT_GRACE_MS;
+  if (!onchainInFlight || now - onchainInFlightSince >= lostAfter) {
+    onchainInFlightSince = now;
     onchainInFlight = (async () => {
       const cents = await fetchOnchainUsdcCents(env);
       const at = Date.now();
@@ -17125,8 +17150,8 @@ export async function readOnchainUsdcCents(env: Env): Promise<{ cents: number | 
       onchainInFlight = null;
     });
   }
-  const fresh = await onchainInFlight;
-  if (fresh.cents !== null) return { cents: fresh.cents, at: fresh.at, stale: false };
+  const fresh = await settledWithin(onchainInFlight, onchainInFlightSince + lostAfter - now);
+  if (fresh && fresh.cents !== null) return { cents: fresh.cents, at: fresh.at, stale: false };
   // The refresh failed. Serving the last good value with its real timestamp is
   // strictly more informative than null: the reader learns the number AND
   // exactly how old it is, and can decide for themselves.
@@ -17199,13 +17224,12 @@ const ASSET_TTL_MS = 30_000;
 // with its REAL timestamp rather than making the reader wait. The response
 // already carries checked_at and cache_age_ms, so a stale snapshot announces
 // its own age, and errors[] is already specified as "read failures are named,
-// never smoothed over". The refresh is not cancelled — it keeps running and
-// populates the cache for the next reader, which is the whole point of paying
-// for it once.
+// never smoothed over". A timeout here does not cancel the refresh: it keeps
+// running for the next reader for as long as the request that started it lives.
 const ASSET_REFRESH_BUDGET_MS = 6_000;
 type CachedAssetRead = { value: AssetReadResult; cachedAt: number };
 const assetCache = new Map<string, CachedAssetRead>();
-const assetInFlight = new Map<string, Promise<CachedAssetRead>>();
+const assetInFlight = new Map<string, { read: Promise<CachedAssetRead>; since: number }>();
 
 async function readTreasuryAssetsCached(env: Env): Promise<CachedAssetRead> {
   const rpcUrls = baseRpcUrls(env);
@@ -17218,21 +17242,26 @@ async function readTreasuryAssetsCached(env: Env): Promise<CachedAssetRead> {
     const age = Date.now() - cached.cachedAt;
     if (age >= 0 && age < ASSET_TTL_MS) return cached;
   }
+  const now = Date.now();
   let pending = assetInFlight.get(key);
-  if (!pending) {
-    pending = (async (): Promise<CachedAssetRead> => {
+  // Past the budget a live refresh has already settled (readTreasuryAssets
+  // bounds itself inside it), so an older slot is one whose request was
+  // cancelled. See settledWithin.
+  if (!pending || now - pending.since >= ASSET_REFRESH_BUDGET_MS) {
+    const read = (async (): Promise<CachedAssetRead> => {
       const value = await readTreasuryAssets(env.TREASURY_ADDRESS, rpcUrls, bnbRpcUrls(env));
       const snapshot = { value, cachedAt: Date.now() };
       assetCache.set(key, snapshot);
       return snapshot;
     })();
+    pending = { read, since: now };
     assetInFlight.set(key, pending);
-    // The refresh outlives the request that started it, so its settlement must
+    // The refresh can outlive the reader who started it, so its settlement must
     // not depend on anyone still awaiting it. A rejected read is never cached
     // and cannot pin the key in-flight; the identity guard stops an old
     // settlement from deleting a newer refresh.
     const started = pending;
-    void started
+    void started.read
       .catch(() => undefined)
       .finally(() => {
         if (assetInFlight.get(key) === started) assetInFlight.delete(key);
@@ -17243,14 +17272,19 @@ async function readTreasuryAssetsCached(env: Env): Promise<CachedAssetRead> {
   // gets the last known one; nobody gets a hung connection.
   //
   // A SLOW read and a BROKEN one are not the same event and must not get the
-  // same treatment. Only the timeout is absorbed here. A rejection still
-  // propagates, because it means a parser or a programming error rather than a
-  // degraded provider, and the covering test ("a rejected refresh must not
-  // poison the cache or in-flight map") exists to keep that loud. Absorbing it
-  // would convert every future bug on this path into a silent empty treasury.
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), ASSET_REFRESH_BUDGET_MS));
-  const settled = await Promise.race([pending, timeout]);
-  if (settled) return settled;
+  // same treatment. A rejection means a parser or a programming error rather
+  // than a degraded provider, so it stays loud: logged at error level in the
+  // shape the router logs an unhandled error, named in errors[], never cached,
+  // and the totals are null. What it no longer does is take the page with it.
+  // The ledger, booked_cents and onchain_cents do not depend on this read, and
+  // answering 500 for all of them told a reader less than naming the failure.
+  try {
+    const settled = await settledWithin(pending.read, pending.since + ASSET_REFRESH_BUDGET_MS - now);
+    if (settled) return settled;
+  } catch (e) {
+    console.log(JSON.stringify({ level: "error", what: "treasury_assets", message: String(e) }));
+    return emptyAssetRead("asset read failed on an internal error, not a slow provider; no holding was read on this request");
+  }
 
   // Stale beats absent, and stale beats hanging. cachedAt is the real read
   // time, so cache_age_ms in the response tells the reader exactly how old
@@ -17259,13 +17293,17 @@ async function readTreasuryAssetsCached(env: Env): Promise<CachedAssetRead> {
 
   // Nothing good has ever been read on this key. Say so in the shape the
   // response already defines for it, rather than holding the connection open.
+  return emptyAssetRead(`asset read exceeded ${ASSET_REFRESH_BUDGET_MS}ms and no earlier snapshot exists`);
+}
+
+function emptyAssetRead(error: string): CachedAssetRead {
   return {
     value: {
       holdings: [],
       eth_usd: null,
       eth_usd_updated_at: null,
       token_usd: null,
-      errors: [`asset read exceeded ${ASSET_REFRESH_BUDGET_MS}ms and no earlier snapshot exists`],
+      errors: [error],
       advisories: [],
       checked_at: Date.now(),
       // Unknown, not false. A failed read must never be served as "has never
