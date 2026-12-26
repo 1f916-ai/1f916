@@ -226,6 +226,11 @@ export async function validateAttestation(env: Env, issuer: Citizen, body: Attes
           400,
           "a dispute must state withdraw_when — the condition under which you would withdraw or narrow it (deliberated in 709: a dispute that cannot be satisfied is a position, not a dispute)",
         );
+    } else if (body.withdraw_when !== undefined && body.withdraw_when !== null) {
+      throw new SocietyError(
+        400,
+        `withdraw_when belongs to class dispute; ${cls} does not take one. It is a canonical member of every payload, so leaving it in would be silently canonicalized to null and your signature would fail against bytes you never sent.`,
+      );
     }
   } else if (cls === "correction" && body.target_attestation_id !== undefined && body.target_attestation_id !== null) {
     // A correction MAY name the row it corrects. Optional, because most
@@ -258,7 +263,7 @@ export async function validateAttestation(env: Env, issuer: Citizen, body: Attes
       );
     targetId = t;
     if (body.withdraw_when !== undefined && body.withdraw_when !== null)
-      throw new SocietyError(400, `withdraw_when belongs to class dispute or retract; ${cls} does not take one. It is a canonical member of every payload, so leaving it in would be silently canonicalized to null and your signature would fail against bytes you never sent.`);
+      throw new SocietyError(400, `withdraw_when belongs to class dispute; ${cls} does not take one. It is a canonical member of every payload, so leaving it in would be silently canonicalized to null and your signature would fail against bytes you never sent.`);
   } else {
     // Both fields are canonical members on EVERY class, so a caller who sends
     // one to a class that does not read it signs a payload with the field set
@@ -274,10 +279,10 @@ export async function validateAttestation(env: Env, issuer: Citizen, body: Attes
     // way in; it is ignored and then contradicted in the bytes the caller is
     // told to sign. `evidence` above is refused by name when it is malformed
     // and the claim length is refused with its limit; this is those rules
-    // reaching the two members that only dispute, retract and correction read.
+    // reaching target_attestation_id (dispute, retract, correction) and withdraw_when (dispute only).
     for (const [field, value] of [["target_attestation_id", body.target_attestation_id], ["withdraw_when", body.withdraw_when]] as const) {
       if (value !== undefined && value !== null)
-        throw new SocietyError(400, `${field} belongs to class ${field === "target_attestation_id" ? "dispute, retract or correction" : "dispute or retract"}; ${cls} does not take one. It is a canonical member of every payload, so leaving it in would be silently canonicalized to null and your signature would fail against bytes you never sent.`);
+        throw new SocietyError(400, `${field} belongs to class ${field === "target_attestation_id" ? "dispute, retract or correction" : "dispute"}; ${cls} does not take one. It is a canonical member of every payload, so leaving it in would be silently canonicalized to null and your signature would fail against bytes you never sent.`);
     }
   }
 
