@@ -129,7 +129,11 @@ test("zero sqrtPriceX96 also stops the optional depth walk without throwing", as
   );
 });
 
-test("a short slot0 ABI response is rejected instead of decoding as zero", async () => {
+// It used to be thrown, which kept it from decoding as zero and also answered
+// GET /treasury with a 500 for the ledger and the USDC balance beside it. It is
+// now refused where it arrives, as an answer the decoder cannot read, so the
+// next provider is asked and, if none has it, the mark is unknown and says so.
+test("a short slot0 ABI response is refused as unanswered instead of decoding as zero", async () => {
   await withMockFetch(
     async (_input, init) => {
       const payload = JSON.parse(String(init?.body)) as RpcRequest[];
@@ -140,10 +144,10 @@ test("a short slot0 ABI response is rejected instead of decoding as zero", async
       return Response.json(rows);
     },
     async () => {
-      await assert.rejects(
-        readTreasuryAssets(TREASURY, ["https://short-slot0.rpc"]),
-        /short ABI response.*word 0/i,
-      );
+      const read = await readTreasuryAssets(TREASURY, ["https://short-slot0.rpc"]);
+      assert.equal(read.token_usd, null);
+      assert.match(read.errors.join("\n"), /pool slot0 did not answer/);
+      assert.equal(summarizeAssets(read.holdings, read.errors.length === 0).total_cents, null);
     },
   );
 });

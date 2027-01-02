@@ -61,6 +61,8 @@ const KNOWN_LOG_ONLY_FAILURES: Record<string, string> = {
     "UNSURFACED, and identical in shape to createListing.thread above: an offer was published but its discussion thread was not. GET /api/offers/:id serves post_id null and thread null, so the offer itself is whole and only its room is missing.",
   "src/society.ts:screen_unavailable":
     "SURFACED, with a stated limit. The same catch inserts a screen-unavailable row into screen_refusals, which is counted publicly. The docket records that the insert sits inside a bare catch, so the count can be short of the truth.",
+  "src/society.ts:treasury_assets":
+    "SURFACED in the same response: GET /treasury still answers, with assets.errors naming 'asset read failed on an internal error', no holdings and every total null, so a reader sees that the read broke without being told the treasury is empty. What is NOT served is the exception text, which is in this log line. Never cached, so the next reader retries.",
   "src/society.ts:recordNull":
     "UNSURFACED, by design: recordNull is best-effort so a failure to index a governed absence never reverses, blocks, or delays the primary event (the refusal still answers, the rotation still commits, the tombstone still deletes). The loss is a missing row in the nulls log; a reader can only detect it by noticing the nulls stream is quiet where the other streams (refusal responses, the identity log, tombstones in /api/changes) say a governed absence happened.",
 };

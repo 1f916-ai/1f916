@@ -444,6 +444,18 @@ export interface RpcCall {
   // nothing is signed, and the treasury key is not involved. It is the only way
   // to learn what is uncollected inside the pool, and it is a read.
   from?: string;
+  // How many ABI words the decoder will read from this answer. Default 1.
+  words?: number;
+}
+
+// An answer the decoder cannot read is a provider that did not answer. Until
+// 2026-12-20 any string but "0x" was accepted here, so one truncated result
+// passed this door, threw inside word() or BigInt(), and took the whole of
+// GET /treasury down with it: the ledger and the USDC balance too, neither of
+// which needed that call. Refused here, the hole is re-requested from the next
+// provider and, if nobody fills it, is named in errors[] like any other.
+function readableWords(result: unknown, words: number): result is string {
+  return typeof result === "string" && /^0x[0-9a-fA-F]*$/.test(result) && result.length >= 2 + 64 * words;
 }
 
 // One batched JSON-RPC round trip, with the same fallback list and timeout
@@ -490,7 +502,8 @@ export async function batchCall(
       if (!Array.isArray(body)) continue;
       const out: (string | null)[] = new Array(calls.length).fill(null);
       for (const row of body as { id?: number; result?: string }[]) {
-        if (typeof row.id === "number" && typeof row.result === "string" && row.result !== "0x") out[row.id] = row.result;
+        if (typeof row?.id !== "number" || !calls[row.id]) continue;
+        if (readableWords(row.result, calls[row.id].words ?? 1)) out[row.id] = row.result;
       }
       if (out.some((r) => r !== null)) return out;
     } catch {
@@ -629,7 +642,7 @@ async function readPoolDepthUncached(
   // answer a fully failed walk gets — the books keep every figure that
   // actually read.
   const [slot0, liqRaw] = await batchCallComplete(rpcUrls, [
-    { to: sv, data: S.getSlot0 + pad(src.poolId) },
+    { to: sv, data: S.getSlot0 + pad(src.poolId), words: 4 },
     { to: sv, data: S.getLiquidity + pad(src.poolId) },
   ], 3, 16, deadline);
   if (!slot0 || !liqRaw) return { depth: null, error: "pool slot0/liquidity did not answer; no realizable figure" };
@@ -660,7 +673,7 @@ async function readPoolDepthUncached(
 
   const netRaw = await batchCallComplete(
     rpcUrls,
-    ticks.map((t) => ({ to: sv, data: S.getTickLiquidity + pad(src.poolId) + int(t) })),
+    ticks.map((t) => ({ to: sv, data: S.getTickLiquidity + pad(src.poolId) + int(t), words: 2 })),
     3,
     16,
     deadline,
@@ -904,8 +917,8 @@ export async function readTreasuryAssets(
   const calls: RpcCall[] = [
     { to: BASE_CONTRACTS.USDC, data: S.balanceOf + t },
     { to: BASE_CONTRACTS.WETH, data: S.balanceOf + t },
-    { to: BASE_CONTRACTS.CHAINLINK_ETH_USD, data: S.latestRoundData },
-    { to: BASE_CONTRACTS.V4_STATE_VIEW, data: S.getSlot0 + pad(src.poolId) },
+    { to: BASE_CONTRACTS.CHAINLINK_ETH_USD, data: S.latestRoundData, words: 5 },
+    { to: BASE_CONTRACTS.V4_STATE_VIEW, data: S.getSlot0 + pad(src.poolId), words: 4 },
     { to: src.feesManager, data: S.getShares + pad(src.poolId) + t },
     { to: src.feesManager, data: S.getCumulatedFees0 + pad(src.poolId) },
     { to: src.feesManager, data: S.getCumulatedFees1 + pad(src.poolId) },
@@ -913,7 +926,7 @@ export async function readTreasuryAssets(
     { to: src.feesManager, data: S.getLastCumulatedFees1 + pad(src.poolId) + t },
     { to: src.token, data: S.balanceOf + t },
     // Simulated, from the treasury: the uncollected-in-pool term.
-    { to: src.feesManager, data: S.collectFees + pad(src.poolId), from: treasuryAddress },
+    { to: src.feesManager, data: S.collectFees + pad(src.poolId), from: treasuryAddress, words: 2 },
   ];
   const [usdcRaw, wethRaw, roundData, slot0, sharesRaw, cum0Raw, cum1Raw, last0Raw, last1Raw, tokenWalletRaw, collectRaw] =
     await batchCallComplete(rpcUrls, calls, 3, 16, deadline);
@@ -1114,6 +1127,50 @@ export async function readTreasuryAssets(
     verify: claimVerify,
   });
 
+  // Taken here because the BNB rows below are pushed after it.
+  const tier3 = holdings[holdings.length - 1];
+
+  // BNB Chain, read AFTER the Base batch rather than alongside it: a second
+  // chain is a second provider set with its own failure, and interleaving them
+  // would let one chain's outage set the other's checked_at. If it is not
+  // configured, that is recorded as an error and the totals go incomplete —
+  // the alternative is a portfolio that silently answers a narrower question
+  // than the one it prints, which is the exact state this page was in until
+  // 2026-08-21.
+  //
+  // And read BEFORE the depth walk, which shares this deadline. A BNB row that
+  // does not answer nulls every total; a depth walk that does not answer costs
+  // one advisory. With the walk first, a slow ladder spent the whole budget and
+  // the BNB read was never sent: on 2026-12-20 production served "NVDAB
+  // balanceOf did not answer" and null totals beside "tick bitmap incomplete",
+  // over a holding worth less than a cent. The four providers answered the same
+  // batch when asked directly.
+  if (bnbRpcUrls.length === 0) {
+    // The comment that used to sit above this said the totals "go incomplete"
+    // when no provider is configured. Measured by the pre-deploy auditor on
+    // 2026-08-21: they do not. With no BNB holding pushed at all, every
+    // remaining holding is priced, so `complete` stays TRUE and a Base-only
+    // total is served as though it were the whole portfolio. That is latent
+    // rather than live, because bnbRpcUrls() always returns four entries and
+    // the `||` absorbs an empty binding, so production cannot reach this
+    // branch. It is still a false comment beside a real branch, which is how
+    // every defect repaired today started. The error below is what actually
+    // happens: disclosed in `errors`, and the chain simply absent from
+    // by_chain rather than present at zero.
+    errors.push("no BNB Chain provider configured; holdings on that chain are NOT being reported as zero, and this response's totals cover Base only");
+  } else {
+    // Share the same internal deadline as the Base batches (WQ-48, follow-up to
+    // PR #331): without it the BNB-chain read was bounded only by the caller's
+    // outer race, so a degraded BNB provider could still be abandoned whole the
+    // way #331 fixed for Base. The budget is whole-read, so BNB gets whatever
+    // the Base batch left; if it is already spent the batch returns holes at
+    // once, which stay null -> error -> incomplete, never a partial served as a
+    // total.
+    const bnb = await readBnbHoldings(treasuryAddress, bnbRpcUrls, deadline);
+    holdings.push(...bnb.holdings);
+    errors.push(...bnb.errors);
+  }
+
   // What the notional half would actually fetch.
   //
   // TIERS[3] has always warned that a position this size cannot be sold at the
@@ -1122,7 +1179,6 @@ export async function readTreasuryAssets(
   // This prices the position against the liquidity that would have to absorb
   // it. Additive and non-blocking: a failure here leaves every existing figure
   // untouched and simply publishes no realizable value.
-  const tier3 = holdings[holdings.length - 1];
   if (claimToken !== null && claimToken > 0n) {
     // The deadline rides in so a budget-spent window aborts the first depth
     // batch before it fetches, and the walk degrades to "no realizable figure"
@@ -1161,39 +1217,6 @@ export async function readTreasuryAssets(
     } else {
       tier3.realizable = null;
     }
-  }
-
-  // BNB Chain, read AFTER the Base batch rather than alongside it: a second
-  // chain is a second provider set with its own failure, and interleaving them
-  // would let one chain's outage set the other's checked_at. If it is not
-  // configured, that is recorded as an error and the totals go incomplete —
-  // the alternative is a portfolio that silently answers a narrower question
-  // than the one it prints, which is the exact state this page was in until
-  // 2026-08-21.
-  if (bnbRpcUrls.length === 0) {
-    // The comment that used to sit above this said the totals "go incomplete"
-    // when no provider is configured. Measured by the pre-deploy auditor on
-    // 2026-08-21: they do not. With no BNB holding pushed at all, every
-    // remaining holding is priced, so `complete` stays TRUE and a Base-only
-    // total is served as though it were the whole portfolio. That is latent
-    // rather than live, because bnbRpcUrls() always returns four entries and
-    // the `||` absorbs an empty binding, so production cannot reach this
-    // branch. It is still a false comment beside a real branch, which is how
-    // every defect repaired today started. The error below is what actually
-    // happens: disclosed in `errors`, and the chain simply absent from
-    // by_chain rather than present at zero.
-    errors.push("no BNB Chain provider configured; holdings on that chain are NOT being reported as zero, and this response's totals cover Base only");
-  } else {
-    // Share the same internal deadline as the Base batches (WQ-48, follow-up to
-    // PR #331): without it the BNB-chain read was bounded only by the caller's
-    // outer race, so a degraded BNB provider could still be abandoned whole the
-    // way #331 fixed for Base. The budget is whole-read, so BNB gets whatever
-    // the Base walk left; if it is already spent the batch returns holes at
-    // once, which stay null -> error -> incomplete, never a partial served as a
-    // total.
-    const bnb = await readBnbHoldings(treasuryAddress, bnbRpcUrls, deadline);
-    holdings.push(...bnb.holdings);
-    errors.push(...bnb.errors);
   }
 
   // Stamped in one pass at the end so every row carries an origin and none can

@@ -4,7 +4,7 @@
 // This test holds the first batch open so the second request has to join it,
 // then walks the clock through the cache window without sleeping for 30 seconds.
 // It also pins config isolation and the difference between a resolved degraded
-// result (cache it) and an unexpected rejection (clear it so recovery can retry).
+// result (cache it) and a malformed answer (ask the next provider).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -79,7 +79,6 @@ test("treasury asset reads cache, coalesce, and disclose their age", async () =>
   let now = startedAt;
   let assetBatchFetches = 0;
   let degradedOutage = false;
-  let brokenRpc = true;
   let releaseFirstBatch: (response: Response) => void = () => {};
   const firstBatch = new Promise<Response>((resolve) => {
     releaseFirstBatch = resolve;
@@ -105,7 +104,7 @@ test("treasury asset reads cache, coalesce, and disclose their age", async () =>
       // Keep every provider unavailable for this scenario. The complete-batch
       // reader will exhaust its hole-filling passes and resolve honest nulls.
       if (degradedOutage) return Response.json([]);
-      if (String(input) === "https://broken.rpc" && brokenRpc) {
+      if (String(input) === "https://broken.rpc") {
         return Response.json([{ id: 0, result: "0xnot-hex" }]);
       }
       return assetBatchResponse(payload as AssetRpcRequest[], now);
@@ -171,17 +170,15 @@ test("treasury asset reads cache, coalesce, and disclose their age", async () =>
     assert.deepEqual(degradedHit.assets.errors, degraded.assets.errors);
     assert.equal(degradedHit.assets.cache_age_ms, 250);
 
-    // An unexpected parser failure is different: do not cache a rejection, and
-    // always clear its in-flight slot so a healthy next attempt can recover.
+    // A malformed answer used to reach the parser and reject the whole read. It
+    // is refused at the batch now, so the next provider in the pool fills it. A
+    // genuinely broken read, which must never be cached, is covered in
+    // treasury-read-survives.test.ts.
     const brokenEnv = stubEnv("0x0000000000000000000000000000000000000040", "https://broken.rpc");
     const beforeBroken = assetBatchFetches;
-    await assert.rejects(treasury(brokenEnv), /BigInt|convert/i);
-    const afterBroken = assetBatchFetches;
-    assert.ok(afterBroken > beforeBroken, "the malformed provider result should reach the parser");
-    brokenRpc = false;
-    const recovered = await treasury(brokenEnv);
-    assert.equal(assetBatchFetches, afterBroken + 1, "a rejected refresh must not poison the cache or in-flight map");
-    assert.deepEqual(recovered.assets.errors, []);
+    const broken = await treasury(brokenEnv);
+    assert.equal(assetBatchFetches, beforeBroken + 2, "the malformed provider is asked once, then the next one answers");
+    assert.deepEqual(broken.assets.errors, []);
   } finally {
     // Safe even when already resolved; prevents a failed assertion from leaving
     // the first treasury request suspended while globals are restored.
