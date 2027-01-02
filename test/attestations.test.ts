@@ -344,7 +344,7 @@ test("a target_attestation_id that JavaScript would coerce into a row id is refu
     claim: "About attestation 1.",
     evidence: [],
     target_attestation_id: target as never,
-    ...(cls === "correction" ? {} : { withdraw_when: "the issuer republishes" }),
+    ...(cls === "dispute" ? { withdraw_when: "the issuer republishes" } : {}),
   });
   for (const cls of ["dispute", "retract", "correction"]) {
     for (const target of [true, [1], ["1"], { toString: () => "1" }]) {

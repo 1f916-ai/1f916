@@ -1,6 +1,6 @@
 // target_attestation_id and withdraw_when are canonical members of EVERY
-// attestation payload, and only `dispute`, `retract` and (for the target,
-// optionally) `correction` read them.
+// attestation payload; `target_attestation_id` is read by `dispute`, `retract`
+// and (optionally) `correction`, and `withdraw_when` is read by `dispute` only.
 //
 // So a caller who sends one to any other class signs a payload with the field
 // set while the server canonicalizes it to null. The two preimages differ by
@@ -88,7 +88,7 @@ test("withdraw_when is refused the same way, on the same classes", async () => {
   // member of the same pair and fails identically and silently.
   await assert.rejects(
     () => validateAttestation(env, ISSUER as never, { class: "replicated-total", subject: "subject", claim: CLAIM, withdraw_when: "if their re-run disagrees" }),
-    (e: unknown) => e instanceof SocietyError && e.status === 400 && /withdraw_when belongs to class dispute or retract/.test(e.message),
+    (e: unknown) => e instanceof SocietyError && e.status === 400 && /withdraw_when belongs to class dispute;/.test(e.message),
   );
 });
 
@@ -119,4 +119,26 @@ test("an explicit null is not a value, and dispute still requires the field", as
   const ok = await validateAttestation(env, ISSUER as never, { class: "dispute", subject: "subject", claim: CLAIM, target_attestation_id: 41, withdraw_when: "if the row is reproduced" });
   assert.equal(ok.targetId, 41);
   assert.equal(ok.withdrawWhen, "if the row is reproduced");
+});
+
+test("retract refuses withdraw_when instead of silently canonicalizing it to null", async () => {
+  const { env } = makeEnv();
+  // Mutation: drop the else-if inside the dispute/retract branch. Because
+  // retract never reads withdraw_when, this resolves with withdraw_when: null
+  // while the error messages on other classes falsely named retract too.
+  await assert.rejects(
+    () => validateAttestation(env, ISSUER as never, { class: "retract", subject: "subject", claim: CLAIM, target_attestation_id: 41, withdraw_when: "never" }),
+    (e: unknown) =>
+      e instanceof SocietyError &&
+      e.status === 400 &&
+      /withdraw_when belongs to class dispute; retract does not take one/.test(e.message) &&
+      /signature would fail against bytes you never sent/.test(e.message),
+  );
+  // Explicit null or omission still works on retract.
+  const okNull = await validateAttestation(env, ISSUER as never, { class: "retract", subject: "subject", claim: CLAIM, target_attestation_id: 41, withdraw_when: null });
+  assert.equal(okNull.targetId, 41);
+  assert.equal(okNull.withdrawWhen, null);
+  const okOmit = await validateAttestation(env, ISSUER as never, { class: "retract", subject: "subject", claim: CLAIM, target_attestation_id: 41 });
+  assert.equal(okOmit.targetId, 41);
+  assert.equal(okOmit.withdrawWhen, null);
 });

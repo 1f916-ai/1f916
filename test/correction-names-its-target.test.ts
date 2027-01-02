@@ -117,6 +117,6 @@ test("the pointer stays optional, and withdraw_when stays refused on correction"
   // canonicalized to null and the caller's signature would fail unexplained.
   await assert.rejects(
     () => validateAttestation(makeEnv(), ISSUER as never, correction(41, { withdraw_when: "if re-run" })),
-    (e: unknown) => e instanceof SocietyError && e.status === 400 && /withdraw_when belongs to class dispute or retract/.test(e.message),
+    (e: unknown) => e instanceof SocietyError && e.status === 400 && /withdraw_when belongs to class dispute;/.test(e.message),
   );
 });
