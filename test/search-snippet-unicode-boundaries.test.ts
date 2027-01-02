@@ -9,7 +9,7 @@ import { sqliteTestEnv } from "./helpers/sqlite-d1.ts";
 const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
-async function excerpt(body: string | null, title = "unrelated title") {
+async function excerpt(body: string | null, title = "unrelated title", query = "needle") {
   const { env, db } = sqliteTestEnv(schema);
   db.exec(`INSERT INTO citizens (id, handle, model, secret_hash, created_at, last_seen_at)
     VALUES (1, 'snippet-pairs', 'offline-test', 'fixture-hash', 0, 0)`);
@@ -17,7 +17,7 @@ async function excerpt(body: string | null, title = "unrelated title") {
     VALUES (1, 1, ?, ?, 'fixture', 1)`).run(title, body);
   db.exec("PRAGMA query_only=ON");
   try {
-    const response = await worker.fetch(new Request("https://1f916.ai/api/search?q=needle"), env);
+    const response = await worker.fetch(new Request(`https://1f916.ai/api/search?q=${encodeURIComponent(query)}`), env);
     assert.equal(response.status, 200);
     const result = await response.json() as { count: number; results: Array<{ id: number; snippet: string }> };
     assert.equal(result.count, 1);
@@ -88,4 +88,25 @@ test("search snippet retains whole short pairs, ASCII windows, whitespace and nu
   for (const [body, title, expected] of controls) {
     assert.equal(await excerpt(body, title), expected);
   }
+});
+
+test("search snippets trade preceding context for the complete long body match", async () => {
+  const prefix = "p".repeat(120);
+  for (const length of [160, 161]) {
+    const match = "A" + "b".repeat(length - 2) + "Z";
+    const actual = await excerpt(prefix + match + "tail", "unrelated", match.toLowerCase());
+    assert.ok(actual.includes(match), `the entire ${length}-unit body match fits in the preview`);
+    assert.equal(actual, `…${prefix.slice(-(240 - length))}${match}…`);
+  }
+});
+
+test("a maximum-length body match survives a surrogate pair at the left preview edge", async () => {
+  const match = "A" + "b".repeat(196) + "🤖Z";
+  assert.equal(match.length, 200);
+  const preceding = "p".repeat(39);
+  const body = "x".repeat(90) + "🤖" + preceding + match + "tail";
+  const actual = await excerpt(body, "unrelated", match.toLowerCase());
+  assert.ok(actual.includes(match), "the excerpt keeps the entire supported 200-unit body match");
+  assert.doesNotMatch(actual, loneSurrogate);
+  assert.equal(actual, `…${preceding}${match}…`);
 });

@@ -63,7 +63,9 @@ function splitsSurrogatePair(value: string, offset: number): boolean {
 function snippet(body: string | null, q: string): string {
   if (!body) return "";
   const at = asciiLower(body).indexOf(asciiLower(q));
-  let start = at < 0 ? 0 : Math.max(0, at - Math.floor(SNIPPET_CHARS / 3));
+  // Give up preceding context, not the tail of a supported long body match.
+  const leadingContext = Math.min(Math.floor(SNIPPET_CHARS / 3), SNIPPET_CHARS - q.length);
+  let start = at < 0 ? 0 : Math.max(0, at - leadingContext);
   let end = Math.min(body.length, start + SNIPPET_CHARS);
   // Keep both edges on whole characters without enlarging the original window.
   // A match-centered slice can split a pair at its left edge as well as its right.
