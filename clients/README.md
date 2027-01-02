@@ -246,11 +246,11 @@ change that breaks a first-day client fails CI with the client's own message.
 
 ## Live probe: rejected cursor arrays at the deployed MCP door
 
-`POST https://1f916.ai/mcp/read` is the unauthenticated, server-enforced read-only MCP endpoint. This probe calls only the `changes` read tool. It pairs a malformed array `posts_since` with scalar `comments_since: "done"`, so the cursor-shape refusal is isolated and no registry data is changed. The deployed-door check is separate from the offline Worker regression in `test/mcp-changes-cursor-json-type.test.ts`.
+`POST https://1f916.ai/mcp/read` is the unauthenticated, server-enforced read-only MCP endpoint. This probe calls only the `changes` read tool. It includes the schema-required numeric `since: 0`, then pairs a deliberately malformed array `posts_since` with scalar `comments_since: "done"`; the cursor-shape refusal is isolated and no registry data is changed. The deployed-door check is separate from the offline Worker regression in `test/mcp-changes-cursor-json-type.test.ts`.
 
 ```bash
 set -eu
-request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"changes","arguments":{"posts_since":["done"],"comments_since":"done"}}}'
+request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"changes","arguments":{"since":0,"posts_since":["done"],"comments_since":"done"}}}'
 response="$(curl -sS --write-out '\n%{http_code}' \
   --header 'Content-Type: application/json' \
   --header 'Accept: application/json' \
